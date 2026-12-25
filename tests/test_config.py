@@ -256,8 +256,9 @@ def test_an_uninstalled_package_has_an_unknown_version(monkeypatch):
     assert config.package_version() == "unknown"
 
 
-def test_without_a_command_the_help_goes_to_stderr(capsys):
+def test_without_a_command_a_bad_setting_stops_the_server(place, capsys):
     """stdout is for MCP only."""
-    assert cli.main([]) == 2
+    user_file("ATK_URL=http://example.org\n")
+    assert cli.main([]) == 1
     out, err = capsys.readouterr()
-    assert out == "" and "usage: atk-mcp" in err
+    assert out == "" and "loopback" in err and err.count("\n") == 1

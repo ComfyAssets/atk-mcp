@@ -15,7 +15,7 @@ import httpx
 
 from .config import Problem
 
-__all__ = ["Client", "Problem", "Uncertain"]
+__all__ = ["Client", "NeedsToken", "Problem", "Uncertain"]
 
 DEFAULT_URL = "http://127.0.0.1:8675"
 RESPONSE_LIMIT = 32 * 1024**2
@@ -41,6 +41,10 @@ UNSENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 class Uncertain(Problem):
     """A request that acts was sent, and nobody knows whether it worked. Never send it again."""
+
+
+class NeedsToken(Problem):
+    """The UI answered, and it does not accept our token or the lack of one."""
 
 
 def loopback_origin(url: str) -> str:
@@ -102,6 +106,7 @@ class Client:
         url: str | None = None,
         token: str | None = None,
         transport: httpx.BaseTransport | None = None,
+        timeout: float = TIMEOUT_SECONDS,
     ):
         if url is None:
             url = os.getenv("ATK_URL", "") or DEFAULT_URL
@@ -114,7 +119,7 @@ class Client:
             transport=transport,
             trust_env=False,  # no proxy between here and loopback
             follow_redirects=False,
-            timeout=TIMEOUT_SECONDS,
+            timeout=timeout,
         )
 
     # Requests that only look
@@ -203,7 +208,7 @@ class Client:
         unclear = Uncertain if acts else Problem
         status, data = self._exchange(method, path, params, encode(body), unclear)
         if status == 401:
-            raise Problem(
+            raise NeedsToken(
                 "AI Toolkit asks for a token. Set ATK_TOKEN to its AI_TOOLKIT_AUTH value."
             )
         if status == 409:
