@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from aitk_fake import Fake, touch
@@ -8,11 +9,11 @@ from atk_mcp.runner import Workbench
 from atk_mcp.store import Store
 
 
-def job_config(name: str) -> dict:
+def job_config(name: str, training: Path) -> dict:
     """A finished LoRA training as the UI's form writes it. All of it is invented."""
     process = {
         "type": "diffusion_trainer",
-        "training_folder": "output",
+        "training_folder": str(training),
         "device": "cuda",
         "trigger_word": "oldtrigger",
         "network": {"type": "lora", "linear": 32, "linear_alpha": 32},
@@ -40,11 +41,11 @@ class Lab:
 
     def __init__(self, root, fake: Fake, client: Client):
         self.root, self.fake, self.client = root, fake, client
+        self.training = root / "output"
         self.workbench = Workbench(client, Store(client.url))
         fake.queues["0"] = {"id": 1, "gpu_ids": "0", "is_running": False}
         self.job("j1", "mabel", status="completed", step=1000, total_steps=1000)
         self.done_job = self.workbench.job_handle("j1")
-        self.training = root / "output"
         folder = self.training / "mabel"
         touch(
             folder,
@@ -56,7 +57,8 @@ class Lab:
         self.log("".join([*steps[:3], removed, steps[3]]))
 
     def job(self, job_id: str, name: str, **fields) -> dict:
-        return self.fake.add_job(name, config=job_config(name), id=job_id, **fields)
+        config = job_config(name, self.training)
+        return self.fake.add_job(name, config=config, id=job_id, **fields)
 
     def set(self, job_id: str, **fields):
         self.fake.jobs[job_id].update(fields)

@@ -46,24 +46,29 @@ def folder(training: Path, name: Any) -> Path:
     return found
 
 
-def checkpoints(folder: Path, name: str) -> list[Checkpoint]:
-    """The saved weights by step, the final ones last.
+def naming(name: str) -> re.Pattern:
+    """Matches the whole name of a checkpoint of this job; the groups are step and extension.
 
-    The trainer writes <name>_<step, 9 digits>.safetensors, and <name>.safetensors at the end.
-    A named LoRA adds _LoRA, a two-stage model writes two files per save, and a full model in the
-    diffusers format is a folder without the extension.
+    The trainer writes <name>_<step>.safetensors, with zeros up to 9 digits, and
+    <name>.safetensors at the end. A named LoRA adds _LoRA, a two-stage model writes two files
+    per save, and a full model in the diffusers format is a folder without the extension.
     """
-    pattern = re.compile(
-        rf"{re.escape(name)}(?:_LoRA)?(?:_([0-9]{{9,}}))?"
-        r"(?:(?:_high_noise|_low_noise)?(\.safetensors))?"
+    return re.compile(
+        rf"{re.escape(name)}(?:_LoRA)?(?:_(?P<step>[0-9]{{9}}|[1-9][0-9]{{9,}}))?"
+        r"(?:(?:_high_noise|_low_noise)?(?P<extension>\.safetensors))?"
     )
+
+
+def checkpoints(folder: Path, name: str) -> list[Checkpoint]:
+    """The saved weights by step, the final ones last."""
+    pattern = naming(name)
     found = []
     try:
         for path in folder.iterdir() if folder.is_dir() else ():
             match = pattern.fullmatch(path.name)
-            if not match or path.is_dir() == bool(match[2]):
+            if not match or path.is_dir() == bool(match["extension"]):
                 continue
-            step = int(match[1]) if match[1] else None
+            step = int(match["step"]) if match["step"] else None
             try:
                 found.append(Checkpoint(path, step, size(path), step is None))
             except FileNotFoundError:

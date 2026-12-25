@@ -6,6 +6,7 @@ from statistics import median
 from typing import Any
 
 from .client import Problem
+from .outputs import naming
 
 LOG_LIMIT = 5 * 1024**2  # bytes: the UI sends at most this much of the end of a log
 LOSS = "loss/loss"
@@ -19,8 +20,12 @@ EVENTS = {
     "saves": re.compile(r"Saved checkpoint to "),
 }
 SAVING = re.compile(r"Saving at step ([0-9]+)$")
-# The step in the name of a saved or removed file or folder, at the end of the line.
-STEP = re.compile(r"_([0-9]{9,})(?:_high_noise|_low_noise)?(?:\.[a-z]+)?$")
+# The file or folder that a line names, without its path.
+WRITTEN = re.compile(
+    r"(?:Saved checkpoint to|Removing old save:) (?:.*[/\\])?(?P<file>[^/\\]+)$"
+)
+# With learnable SNR the trainer saves the weights first and then names this file instead.
+SNR_FILE = "learnable_snr.json"
 
 
 @dataclass(frozen=True)
@@ -56,20 +61,19 @@ def events(log: Log) -> dict:
     return counts | {"complete": log.complete}
 
 
-def written_steps(log: Log) -> set[int]:
-    """Steps that had a checkpoint: this run finished saving it, or removed it as an old one."""
-    steps, saving = set(), None
+def written_steps(log: Log, name: str) -> set[int]:
+    """Steps of the job's checkpoints that this run finished saving, or removed as old ones."""
+    pattern, steps, saving = naming(name), set(), None
     for line in log.lines:
         if started := SAVING.search(line):
             saving = int(started[1])
-        elif "Saved checkpoint to " in line:
-            named = STEP.search(line)
-            step = int(named[1]) if named else saving
-            if step is not None:
-                steps.add(step)
+        elif written := WRITTEN.search(line):
+            match = pattern.fullmatch(written["file"])
+            if match and match["step"]:
+                steps.add(int(match["step"]))
+            elif written["file"] == SNR_FILE and saving is not None:
+                steps.add(saving)
             saving = None
-        elif "Removing old save: " in line and (named := STEP.search(line)):
-            steps.add(int(named[1]))
     return steps
 
 

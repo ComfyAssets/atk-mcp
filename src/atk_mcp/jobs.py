@@ -25,8 +25,8 @@ JobHandle = Annotated[
     Field(pattern=r"^job-[a-f0-9]{24}$", description="A job handle from list_jobs."),
 ]
 ELSEWHERE = (
-    "The job's config names another output folder than AI Toolkit's settings do, so its"
-    " checkpoints may be elsewhere."
+    "The job's config does not confirm that the trainer writes to the folder that AI Toolkit's"
+    " web UI reads. Checkpoints may be elsewhere, so the deleted steps are unknown."
 )
 NO_LOG = "There is no log of this job, so the deleted steps are unknown."
 DELETED_NOTE = (
@@ -45,12 +45,19 @@ def attempt(problems: list[str], look: Callable[[], Any]) -> Any:
         return None
 
 
-def writes_elsewhere(row: dict, training: Path) -> bool:
-    """Whether the trainer writes to another folder than the UI reads. A relative one is unknown."""
-    named = config_of(row).get("name")
-    own = process_of(row).get("training_folder")
-    moved = isinstance(own, str) and Path(own).is_absolute() and Path(own) != training
-    return moved or (isinstance(named, str) and named != row.get("name"))
+def writes_to(row: dict, folder: Path) -> bool:
+    """Whether the trainer surely writes this job's checkpoints to folder, under the job's name.
+
+    Its folder is the process's training_folder and name; the files have the config's name. A
+    relative training_folder starts at AI Toolkit's own folder, which we do not know.
+    """
+    process, name = process_of(row), config_of(row).get("name")
+    training, own = process.get("training_folder"), process.get("name")
+    own = name if own is None else own
+    if not all(isinstance(value, str) for value in (training, own, name)):
+        return False
+    # A relative path never equals folder, which is absolute.
+    return Path(training, own) == folder and name == row.get("name")
 
 
 class Jobs:
@@ -88,16 +95,15 @@ class Jobs:
     def list_checkpoints(self, job: JobHandle) -> dict:
         """List a job's checkpoint files that still exist, by step, with the final file last, and the steps whose checkpoint was deleted. AI Toolkit keeps only the newest ones while it trains. deleted_steps comes from the log of the last run; it is null when that cannot be known, and problems says why. log_complete is false when the beginning of a long log is missing, so more steps may have been deleted. This does not say which checkpoint is best."""
         row, problems = self._row(job), []
-        training = self.client.settings()["training"]
-        folder = outputs.folder(training, row.get("name"))
+        folder = outputs.folder(self.client.settings()["training"], row.get("name"))
         # The log first: a save that ends in between is then not taken for a deleted one.
         log = attempt(problems, lambda: self._log(row))
         if log is None and not problems:
             problems.append(NO_LOG)
         found = outputs.checkpoints(folder, row["name"])
         saved = {c.step for c in found if c.step is not None}
-        deleted = sorted(written_steps(log) - saved) if log else None
-        if writes_elsewhere(row, training):
+        deleted = sorted(written_steps(log, row["name"]) - saved) if log else None
+        if not writes_to(row, folder):
             deleted = None
             problems.append(ELSEWHERE)
         return {

@@ -5,6 +5,7 @@ import os
 
 import httpx
 import pytest
+from aitk_fake import touch
 
 from atk_mcp.client import Client, Problem
 from atk_mcp.runner import Workbench
@@ -312,16 +313,55 @@ def test_without_a_log_the_deleted_steps_are_unknown(lab):
     assert got["log_complete"] is None and "log" in got["problems"][0]
 
 
-def test_a_job_that_writes_elsewhere_is_not_judged_by_this_folder(lab):
-    for part in ({"training_folder": "/invented/other"}, {}):
-        if not part:
-            config = json.loads(lab.fake.jobs["j1"]["job_config"])
-            config["config"]["process"][0]["training_folder"] = str(lab.training)
-            config["config"]["name"] = "other"
-            lab.set("j1", job_config=json.dumps(config))
-        lab.configure("j1", **part)
-        got = lab.workbench.list_checkpoints(lab.done_job)
-        assert got["deleted_steps"] is None and "elsewhere" in got["problems"][0]
+@pytest.mark.parametrize(
+    "process, name",
+    [
+        ({"training_folder": "/invented/other"}, "mabel"),
+        ({"training_folder": "output"}, "mabel"),  # relative to a folder we cannot know
+        ({"training_folder": None}, "mabel"),
+        ({"name": "other"}, "mabel"),
+        ({"name": "mabel"}, "other"),  # the right folder, but files with another name
+        ({}, "other"),
+    ],
+)
+def test_an_uncertain_location_gives_no_deleted_steps(lab, process, name):
+    lab.configure("j1", **process)
+    config = json.loads(lab.fake.jobs["j1"]["job_config"])
+    config["config"]["name"] = name
+    lab.set("j1", job_config=json.dumps(config))
+    got = lab.workbench.list_checkpoints(lab.done_job)
+    assert got["deleted_steps"] is None and "elsewhere" in got["problems"][0]
+    assert "/invented" not in json.dumps(got)
+
+
+@pytest.mark.parametrize("name", [None, "mabel"])
+def test_a_process_name_that_changes_nothing_is_fine(lab, name):
+    lab.configure("j1", name=name)
+    got = lab.workbench.list_checkpoints(lab.done_job)
+    assert got["deleted_steps"] == [250] and got["problems"] == []
+
+
+@pytest.mark.parametrize("name", ["mabel_2", "demo_1735132000"])
+def test_a_number_at_the_end_of_a_job_name_is_not_a_step(lab, name):
+    lab.job("j2", name)
+    touch(lab.training / name, f"{name}.safetensors", f"{name}_000000500.safetensors")
+    lab.log(
+        f"Saving at step 250\nSaved checkpoint to /x/{name}_000000250.safetensors\n"
+        f"Removing old save: /x/{name}_000000250.safetensors\n"
+        f"Saved checkpoint to /x/{name}.safetensors\n",
+        "j2",
+    )
+    got = lab.workbench.list_checkpoints(lab.workbench.job_handle("j2"))
+    assert got["saved_steps"] == [500] and got["deleted_steps"] == [250]
+
+
+def test_only_a_step_as_the_trainer_writes_it_counts(lab):
+    lab.log(
+        "Removing old save: /x/mabel_0000000250.safetensors\n"
+        "Removing old save: /x/mabel_v2_000000250.safetensors\n"
+        "Saving at step 300\nSaved checkpoint to /x/mabel_ip_000000300.safetensors\n"
+    )
+    assert lab.workbench.list_checkpoints(lab.done_job)["deleted_steps"] == []
 
 
 def test_a_relative_training_folder_is_refused(lab):
