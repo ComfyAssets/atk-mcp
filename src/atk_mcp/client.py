@@ -84,6 +84,18 @@ def public_settings(data: Any) -> dict:
     }
 
 
+def public_auth(data: Any) -> dict:
+    """Whether the UI accepts us. With a password it also sends a key that opens its files."""
+    accepted = data.get("isAuthenticated") if isinstance(data, dict) else None
+    if not isinstance(accepted, bool):
+        raise Problem("AI Toolkit sent a sign-in answer that cannot be read.")
+    return {"isAuthenticated": accepted}
+
+
+# Answers that hold a credential, and what of them may leave the client.
+PUBLIC = {"/api/settings": public_settings, "/api/auth": public_auth}
+
+
 class Client:
     def __init__(
         self,
@@ -112,7 +124,8 @@ class Client:
         if not READS.fullmatch(path):
             raise Problem("This AI Toolkit request is not a permitted read.")
         data = self._send("GET", path, params=params)
-        return public_settings(data) if path == "/api/settings" else data
+        public = PUBLIC.get(path)
+        return public(data) if public else data
 
     def ask(self, path: str, body: dict) -> Any:
         """POST to one of the routes that only compute an answer."""

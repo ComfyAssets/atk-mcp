@@ -26,6 +26,8 @@ PICTURES = (
 )
 ACTIVE = ("running", "queued", "stopping")
 ACTIVE_CACHE_SECONDS = 5
+LOG_TAIL_BYTES = 5 * 1024**2  # what a first or reset log read gives
+READ_KEY = "made-up-read-key"  # opens pictures and files without the token
 
 
 def answer(value, status=200) -> httpx.Response:
@@ -185,7 +187,14 @@ class Fake:
                     {"modules": self.archs, "errors": []}
                 ),
                 "/api/datasets/list": self.list_datasets,
-                "/api/auth": lambda: answer({"isAuthenticated": True}),
+                "/api/auth": lambda: answer(
+                    {"isAuthenticated": True}
+                    | (
+                        {"readKey": READ_KEY, "readKeyRefreshIn": 60}
+                        if self.token
+                        else {}
+                    )
+                ),
             }
             if path in reads:
                 return reads[path]()
@@ -305,10 +314,13 @@ class Fake:
             return answer({"log": "", "offset": 0, "reset": True})
         data = path.read_bytes()
         reset = offset is None or int(offset) > len(data)
-        text = data if reset else data[int(offset) :]
+        start = max(0, len(data) - LOG_TAIL_BYTES) if reset else int(offset)
+        text = data[start:].decode(errors="replace")
+        if reset and start and "\n" in text:
+            text = text.split("\n", 1)[1]  # the first line was cut
         return answer(
             {
-                "log": text.decode(errors="replace"),
+                "log": text,
                 "offset": len(data),
                 "reset": reset,
             }

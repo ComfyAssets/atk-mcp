@@ -143,6 +143,20 @@ def test_a_plain_read_of_the_settings_has_no_token_either(client, fake):
     assert got["TRAINING_FOLDER"] == str(fake.root / "output")
 
 
+def test_the_read_key_stays_inside(fake):
+    """With a password the UI adds a key that opens every picture and file."""
+    fake.token = "x"
+    got = Client(ADDRESS, "x", fake.transport).read("/api/auth")
+    assert got == {"isAuthenticated": True}
+
+
+@pytest.mark.parametrize("body", [[], {}, {"isAuthenticated": "made-up-read-key"}])
+def test_an_unreadable_auth_answer_is_a_problem(body):
+    with pytest.raises(Problem) as caught:
+        answering(lambda _: httpx.Response(200, json=body)).read("/api/auth")
+    assert "made-up" not in str(caught.value)
+
+
 def test_settings_are_paths(client, fake):
     assert client.settings() == {
         "training": fake.root / "output",
@@ -400,3 +414,21 @@ def test_the_fakes_queue_works_like_the_real_one(tmp_path):
     second["status"] = "completed"
     fake.tick()
     assert fake.queues["0"]["is_running"] is False
+
+
+def test_the_fakes_log_starts_with_the_last_5_mib(client, fake):
+    fake.add_job("one", id="j1")
+    path = fake.root / "output" / "one" / "log.txt"
+    path.parent.mkdir(parents=True)
+    tail = b"kept\n" + b"x" * (5 * 1024**2 - 9)
+    data = b"first\ncut line\n" + tail  # the tail begins inside "cut line"
+    path.write_bytes(data)
+    whole = {"log": tail.decode(), "offset": len(data), "reset": True}
+    assert client.read("/api/jobs/j1/log") == whole
+    assert client.read("/api/jobs/j1/log", offset=len(data) + 1) == whole
+    # an incremental read is neither capped nor cut
+    assert client.read("/api/jobs/j1/log", offset=1) == {
+        "log": data[1:].decode(),
+        "offset": len(data),
+        "reset": False,
+    }
