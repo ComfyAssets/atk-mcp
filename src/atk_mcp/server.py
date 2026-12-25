@@ -47,6 +47,7 @@ TOOLS: dict[str, Kind] = {
     "list_jobs": READ,
     "get_job": READ,
     "list_checkpoints": READ,
+    "view_samples": READ,
     "list_experiments": READ,
 }
 

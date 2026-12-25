@@ -4,7 +4,7 @@ Let your AI assistant work with [AI Toolkit](https://github.com/ostris/ai-toolki
 
 ATK MCP is a local [MCP](https://modelcontextprotocol.io) server. It runs on the same computer as the AI Toolkit web UI, talks to it over loopback only, and installs no GPU packages.
 
-**Version 0.1 is in progress.** The server starts and has five tools that only look: `get_status`, `list_jobs`, `get_job`, `list_checkpoints` and `list_experiments`. The tools for samples and new trainings do not exist yet. [PLAN.md](PLAN.md) shows the state.
+**Version 0.1 is in progress.** The server starts and has six tools that only look: `get_status`, `list_jobs`, `get_job`, `list_checkpoints`, `view_samples` and `list_experiments`. The tools for new trainings do not exist yet. [PLAN.md](PLAN.md) shows the state.
 
 `atk-mcp` serves MCP over stdio, `atk-mcp doctor` checks the installation, and `atk-mcp config CLIENT` prints how to connect a client.
 

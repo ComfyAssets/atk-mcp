@@ -1,8 +1,10 @@
 import json
+from functools import cached_property
 from pathlib import Path
 
 import pytest
 from aitk_fake import Fake, touch
+from PIL import Image
 
 from atk_mcp.client import Client
 from atk_mcp.runner import Workbench
@@ -31,6 +33,12 @@ def saved(folder, name: str, step: int | None) -> str:
     before = "" if step is None else f"\nSaving at step {step}\n"
     number = "" if step is None else f"_{step:09}"
     return f"{before}Saved checkpoint to {folder / name}{number}.safetensors\n"
+
+
+def picture(path: Path, color="#336699", size=(64, 48), **options):
+    """Write a small made-up picture. The extension names the format."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, color).save(path, **options)
 
 
 class Lab:
@@ -81,6 +89,54 @@ class Lab:
     def loss(self, metric: str, steps: list, values: list, job_id: str = "j1"):
         points = list(zip(steps, values, strict=True))
         self.fake.losses.setdefault(job_id, {})[metric] = points
+
+    # Samples. Only tests that ask for the long job have it.
+
+    @cached_property
+    def long_job(self) -> str:
+        """A job of 3000 steps with sample pictures of two prompts at 0, 250, ..., 3000."""
+        self.job("j9", "longrun", status="completed", step=3000)
+        prompts = [{"prompt": "a red kite"}, {"prompt": "a blue boat"}]
+        self.configure("j9", train={"steps": 3000}, sample={"samples": prompts})
+        for step in range(0, 3001, 250):
+            for prompt in (0, 1):
+                picture(self.sample(step, prompt))
+        return self.workbench.job_handle("j9")
+
+    @property
+    def samples(self) -> Path:
+        return self.training / "longrun" / "samples"
+
+    def sample(self, step: int, prompt: int, extension: str = "jpg") -> Path:
+        """Where the trainer puts this picture: <milliseconds>__<step>_<prompt>.<extension>"""
+        made = 1766700000000 + step * 1000 + prompt
+        return self.samples / f"{made}__{step:09}_{prompt}.{extension}"
+
+    def remove_sample(self, step: int, prompt: int):
+        assert self.long_job
+        self.sample(step, prompt).unlink()
+
+    def remove_all_samples(self):
+        assert self.long_job
+        for path in self.samples.iterdir():
+            path.unlink()
+
+    def samples_as_video(self):
+        """What a video model leaves: animated WebP files."""
+        self.remove_all_samples()
+        frame = Image.new("RGB", (32, 32), "red")
+        rest = [Image.new("RGB", (32, 32), "blue")]
+        for step in range(0, 3001, 250):
+            path = self.sample(step, 0, "webp")
+            frame.save(path, save_all=True, append_images=rest, duration=60)
+
+    def prompt_files(self, kind: str):
+        """Prompt text beside the pictures: the same at each step, changed at 2000, or none."""
+        assert self.long_job
+        for path in list(self.samples.glob("*.jpg")) if kind != "none" else ():
+            later = kind == "changed" and "_000002000_" in path.name
+            text = f"text {path.stem[-1]}{' edited' if later else ''}"
+            path.with_suffix(".txt").write_text(text, "utf-8")
 
 
 @pytest.fixture

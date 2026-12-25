@@ -70,6 +70,7 @@ async def test_the_program_serves_its_tools_over_stdio(session, tmp_path):
         "list_jobs",
         "get_job",
         "list_checkpoints",
+        "view_samples",
         "list_experiments",
     ]
     for tool in tools:
