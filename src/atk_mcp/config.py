@@ -93,6 +93,8 @@ def exists(path):
 
 def find(explicit: str | None = None) -> Source:
     """The one file to read. Reads none of its content."""
+    if explicit is not None and not explicit.strip():
+        raise Problem("--config is empty. Give the absolute path of a settings file.")
     try:
         local = Path.cwd() / ".env"
     except OSError:  # the working directory was deleted

@@ -146,6 +146,15 @@ def test_a_named_file_must_be_absolute(place, name):
     assert "ATK_ENABLE" not in os.environ
 
 
+@pytest.mark.parametrize("empty", ["", "  "])
+def test_an_empty_option_never_falls_back_to_another_file(place, empty):
+    """--config "$UNSET" must not pick up the grants of the per-user file."""
+    user_file("ATK_ENABLE=train_start\n")
+    with pytest.raises(Problem, match="--config is empty"):
+        config.load(empty)
+    assert "ATK_ENABLE" not in os.environ
+
+
 def test_the_home_folder_is_expanded(place, monkeypatch):
     os.environ.update(HOME=str(place), USERPROFILE=str(place))
     write(place / "my.env", "ATK_ENABLE=train_save\n")
