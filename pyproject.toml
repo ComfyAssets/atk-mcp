@@ -1,0 +1,54 @@
+[project]
+name = "atk-mcp"
+version = "0.1.0"
+description = "Local MCP server for a running AI Toolkit: inspect LoRA training, set up a new one and run approved plans"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "ComfyAssets" }]
+keywords = ["mcp", "ai-toolkit", "lora"]
+# No license is stated: the owner has not chosen one.
+classifiers = [
+    # PyPI refuses an upload with this classifier. Remove it at the first public release.
+    "Private :: Do Not Upload",
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "mcp>=2.4,<3",
+    "httpx>=0.27,<1",
+    "pillow>=11",
+    "filelock>=3.16",
+    "pydantic>=2.11,<3",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+atk-mcp = "atk_mcp.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.11"]
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/atk_mcp"]
+
+# An allowlist: plans, handoffs and tests stay in the repository.
+[tool.hatch.build.targets.sdist]
+include = ["/src/atk_mcp", "/README.md", "/.env.example"]
