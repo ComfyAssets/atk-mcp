@@ -37,7 +37,7 @@ class Kind:
         )
 
 
-# Changes nothing of the user's. It may keep local bookkeeping in ATK_STATE: the handles a reply names.
+# Changes nothing of the user's. It may keep local bookkeeping in ATK_STATE: handles and plans.
 READ = Kind("read", read_only=True)
 
 # Every tool, in the order clients see, with what it may change. There is no default: a new tool
@@ -48,6 +48,9 @@ TOOLS: dict[str, Kind] = {
     "get_job": READ,
     "list_checkpoints": READ,
     "view_samples": READ,
+    "list_models": READ,
+    "list_datasets": READ,
+    "plan_new_training": READ,
     "list_experiments": READ,
 }
 

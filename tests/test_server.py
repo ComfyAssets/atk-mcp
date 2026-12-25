@@ -71,6 +71,9 @@ async def test_the_program_serves_its_tools_over_stdio(session, tmp_path):
         "get_job",
         "list_checkpoints",
         "view_samples",
+        "list_models",
+        "list_datasets",
+        "plan_new_training",
         "list_experiments",
     ]
     for tool in tools:
@@ -249,6 +252,25 @@ def test_status_does_not_wait_long_for_a_ui_that_never_answers(lab):
     assert waits == [10] * 4
     workbench.client.jobs()  # other tools keep the client's own limit
     assert waits[4:] == [60]
+
+
+@in_a_loop
+async def test_a_plan_can_be_made_through_the_protocol(lab):
+    async with McpClient(server.build(lab.workbench)) as client:
+        args = {
+            "name": "fresh",
+            "dataset": lab.pictures,
+            "trigger": "zetxil",
+            "prompts": ["a red kite"],
+            "from_job": lab.done_job,
+            "changes": {"train.lr": 1, "datasets.resolution": [512]},
+        }
+        got = await client.call_tool("plan_new_training", args)
+        assert not got.is_error
+        assert got.structured_content["plan_id"].startswith("plan-")
+        for bad in ({"steps": "5"}, {"steps": True}, {"extra": 1}, {"dataset": "x"}):
+            assert (await client.call_tool("plan_new_training", args | bad)).is_error
+    assert lab.fake.acts == []
 
 
 # -- list_experiments

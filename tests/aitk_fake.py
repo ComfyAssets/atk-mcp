@@ -77,6 +77,7 @@ class Fake:
         self.acts: list[str] = []
         self.gpus = [gpu(0)]
         self.archs: list[dict] = []  # {"id", "file", "mtimeMs", "code"}
+        self.arch_errors: list[dict] = []  # {"id", "file", "error"}
         # by job id, then by metric: [(step, value or None), ...]
         self.losses: dict[str, dict[str, list[tuple[int, float | None]]]] = {}
         self.pid = os.getpid()  # what a job started by tick() gets: a live process
@@ -191,7 +192,7 @@ class Fake:
                 ),
                 "/api/settings": lambda: answer(self.settings),
                 "/api/model_archs": lambda: answer(
-                    {"modules": self.archs, "errors": []}
+                    {"modules": self.archs, "errors": self.arch_errors}
                 ),
                 "/api/datasets/list": self.list_datasets,
                 "/api/auth": lambda: answer(

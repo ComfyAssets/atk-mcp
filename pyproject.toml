@@ -6,7 +6,8 @@ readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "ComfyAssets" }]
 keywords = ["mcp", "ai-toolkit", "lora"]
-# No license is stated: the owner has not chosen one.
+# No license is stated: the owner has not chosen one. The notices cover the ported files.
+license-files = ["THIRD_PARTY_NOTICES.md"]
 classifiers = [
     # PyPI refuses an upload with this classifier. Remove it at the first public release.
     "Private :: Do Not Upload",
@@ -51,4 +52,4 @@ packages = ["src/atk_mcp"]
 
 # An allowlist: plans, handoffs and tests stay in the repository.
 [tool.hatch.build.targets.sdist]
-include = ["/src/atk_mcp", "/README.md", "/.env.example"]
+include = ["/src/atk_mcp", "/README.md", "/THIRD_PARTY_NOTICES.md", "/.env.example"]

@@ -16,5 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `get_job`: one job's recipe, counts of log events and the loss trend. Prompts and other private text come only when asked for.
 - `list_checkpoints`: the checkpoint files that still exist, and the steps that were deleted.
 - `view_samples`: sample pictures in one grid, by step and prompt. Prompt text comes only when asked for.
+- `list_models`: the models of AI Toolkit's form for a new job, and which of them a plan can use.
+- `list_datasets`: the datasets by name, with the number of pictures.
+- `plan_new_training`: a checked plan for a new training, from an old job's recipe or a model preset. It is stored for 15 minutes and sends nothing.
 - `list_experiments`: the plans that were run, newest first.
 - `atk-mcp doctor` checks the settings, the grants, the state folder, AI Toolkit, the token and the folders. It changes nothing.

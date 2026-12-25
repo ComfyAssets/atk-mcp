@@ -2,6 +2,7 @@ import json
 from functools import cached_property
 from pathlib import Path
 
+import presets
 import pytest
 from aitk_fake import Fake, touch
 from PIL import Image
@@ -60,8 +61,9 @@ class Lab:
 
     def __init__(self, root, fake: Fake, client: Client):
         self.root, self.fake, self.client = root, fake, client
-        self.training = root / "output"
+        self.training, self.datasets = root / "output", root / "datasets"
         self.workbench = Workbench(client, Store(client.url))
+        fake.archs = presets.payload()["modules"]
         fake.queues["0"] = {"id": 1, "gpu_ids": "0", "is_running": False}
         self.job("j1", "mabel", status="completed", step=1000, total_steps=1000)
         self.done_job = self.workbench.job_handle("j1")
@@ -110,6 +112,37 @@ class Lab:
     def loss(self, metric: str, steps: list, values: list, job_id: str = "j1"):
         points = list(zip(steps, values, strict=True))
         self.fake.losses.setdefault(job_id, {})[metric] = points
+
+    # New trainings
+
+    def dataset(self, name: str, captions: dict[str, str | None]) -> str:
+        """Add pictures to a dataset, each with its caption or without one. Gives the handle."""
+        folder = self.datasets / name
+        touch(folder, *(f"{stem}.jpg" for stem in captions))
+        for stem, caption in captions.items():
+            if caption is not None:
+                (folder / f"{stem}.txt").write_text(caption, "utf-8")
+        return self.workbench.store.handle("ds", {"name": name})
+
+    @cached_property
+    def pictures(self) -> str:
+        """The dataset that plan_new uses: three pictures, each with a good caption."""
+        captions = {n: f"zetxil in a garden {n}" for n in ("one", "two", "three")}
+        return self.dataset("mabel", captions)
+
+    def plan_new(self, **args) -> dict:
+        """plan_new_training with a valid name, dataset, trigger and prompts filled in."""
+        valid = {
+            "name": "fresh",
+            "dataset": self.pictures,
+            "trigger": "zetxil",
+            "prompts": ["zetxil in a garden", "a red kite"],
+        }
+        return self.workbench.plan_new_training(**valid | args)
+
+    def stored(self, plan_id: str) -> dict:
+        """The body of a stored plan."""
+        return self.workbench.store.get("plan", plan_id)["body"]
 
     # Samples. Only tests that ask for the long job have it.
 
