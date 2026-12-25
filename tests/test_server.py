@@ -65,7 +65,13 @@ async def broken_session(lab, monkeypatch):
 @in_a_loop
 async def test_the_program_serves_its_tools_over_stdio(session, tmp_path):
     tools = (await session.list_tools()).tools
-    assert [t.name for t in tools] == ["get_status", "list_experiments"]
+    assert [t.name for t in tools] == [
+        "get_status",
+        "list_jobs",
+        "get_job",
+        "list_checkpoints",
+        "list_experiments",
+    ]
     for tool in tools:
         assert tool.description
         hints = tool.annotations
@@ -85,6 +91,15 @@ async def test_unknown_and_wrongly_typed_arguments_are_refused(session):
     for args in ({"limit": 5, "surprise": 1}, {"limit": "5"}):
         assert (await session.call_tool("list_experiments", args)).is_error
     assert not (await session.call_tool("list_experiments", {"limit": 5})).is_error
+
+
+@in_a_loop
+async def test_a_job_is_named_by_its_handle_only(lab):
+    async with McpClient(server.build(lab.workbench)) as client:
+        for tool in ("get_job", "list_checkpoints"):
+            assert not (await client.call_tool(tool, {"job": lab.done_job})).is_error
+            for bad in ("j1", "mabel", "../mabel", f"{lab.done_job}\n"):
+                assert (await client.call_tool(tool, {"job": bad})).is_error
 
 
 @in_a_loop

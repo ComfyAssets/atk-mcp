@@ -53,6 +53,13 @@ def exists(pid) -> bool:
     return True
 
 
+def touch(folder: Path, *names: str):
+    """Make small files with these names."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / name).write_bytes(b"x")
+
+
 class Fake:
     def __init__(self, root: Path):
         self.root = root

@@ -2,11 +2,12 @@
 
 from .client import Client
 from .history import History
+from .jobs import Jobs
 from .status import Status
 from .store import Store
 
 
-class Workbench(Status, History):
+class Workbench(Status, Jobs, History):
     def __init__(self, client: Client, store: Store):
         self.client = client
         self.store = store

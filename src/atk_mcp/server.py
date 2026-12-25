@@ -44,6 +44,9 @@ READ = Kind("read", read_only=True)
 # needs a kind here.
 TOOLS: dict[str, Kind] = {
     "get_status": READ,
+    "list_jobs": READ,
+    "get_job": READ,
+    "list_checkpoints": READ,
     "list_experiments": READ,
 }
 

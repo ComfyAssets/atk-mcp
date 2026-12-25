@@ -12,5 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `atk-mcp --version`.
 - `atk-mcp` without a command serves MCP over stdio. Tools refuse unknown arguments and wrong types.
 - `get_status`: whether AI Toolkit answers, its GPUs, queues and active jobs, and the grants.
+- `list_jobs`: jobs with state, model family and progress, and whether the process still runs.
+- `get_job`: one job's recipe, counts of log events and the loss trend. Prompts and other private text come only when asked for.
+- `list_checkpoints`: the checkpoint files that still exist, and the steps that were deleted.
 - `list_experiments`: the plans that were run, newest first.
 - `atk-mcp doctor` checks the settings, the grants, the state folder, AI Toolkit, the token and the folders. It changes nothing.
