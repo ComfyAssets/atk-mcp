@@ -6,7 +6,7 @@ import os
 
 import pytest
 from aitk_fake import touch
-from conftest import picture
+from conftest import UNCERTAIN, picture
 from mcp import Client as McpClient
 from PIL import Image
 
@@ -82,6 +82,27 @@ def test_the_newest_picture_of_a_step_wins(tmp_path):
     assert samples.index(tmp_path)[250][0].name == "1001__000000250_0.jpg"
 
 
+def test_an_older_picture_at_a_higher_step_is_kept_and_reported(lab):
+    assert view(lab)[0]["problems"] == []
+    # a new run into the same folder that has reached step 250
+    for step in (0, 250):
+        picture(lab.samples / f"1766800000{step:03}__{step:09}_0.jpg")
+    found = samples.index(lab.samples)
+    assert found[250][0].name.startswith("1766800000250")
+    assert found[500][0] == lab.sample(500, 0)
+    problems = view(lab)[0]["problems"]
+    assert len(problems) == 1 and "earlier run" in problems[0]
+    # said even when no shown pair proves it, because the other steps are offered too
+    assert view(lab, steps=[3000])[0]["problems"] == problems
+
+
+def test_time_is_compared_within_one_prompt_only(lab):
+    lab.remove_all_samples()
+    for made, step, prompt in ((5, 0, 1), (1, 0, 0), (2, 250, 0), (6, 250, 1)):
+        picture(lab.samples / f"{made}__{step:09}_{prompt}.jpg")
+    assert view(lab)[0]["problems"] == []
+
+
 def test_index_leaves_out_links_and_folders(tmp_path):
     touch(tmp_path / "private", "photo.jpg")
     folder = tmp_path / "samples"
@@ -148,6 +169,35 @@ def test_steps_and_prompts_can_be_chosen(lab):
     data = view(lab, steps=[500, 250, 500], prompts=[1])[0]
     assert (data["steps"], data["prompts"]) == ([250, 500], [1])
     assert data["baseline_step"] is None  # step 0 exists but is not shown
+
+
+@pytest.mark.parametrize("lost", ["absent", "damaged"])
+def test_a_baseline_that_was_not_drawn_is_not_claimed(lab, lost):
+    if lost == "absent":
+        lab.remove_sample(step=0, prompt=1)
+    else:
+        assert lab.long_job
+        lab.sample(0, 1).write_bytes(b"garbage")
+    data = view(lab, prompts=[1])[0]
+    assert data["steps"][0] == 0 and data["baseline_step"] is None
+    assert view(lab)[0]["baseline_step"] == 0  # prompt 0 has its picture
+
+
+@pytest.mark.parametrize("process, name", UNCERTAIN)
+def test_an_uncertain_location_is_said(lab, process, name):
+    assert lab.long_job
+    lab.misplace("j9", process, name)
+    data, pictures = view(lab)
+    assert len(pictures) == 1
+    assert len(data["problems"]) == 1 and "elsewhere" in data["problems"][0]
+    assert "/invented" not in json.dumps(data)
+    for path in lab.samples.iterdir():  # neither damaged nor absent ones prove anything
+        path.write_bytes(b"garbage")
+    with pytest.raises(Problem, match="no still pictures.*elsewhere"):
+        view(lab)
+    lab.remove_all_samples()
+    with pytest.raises(Problem, match="no still pictures.*elsewhere"):
+        view(lab)
 
 
 def test_a_step_or_prompt_without_samples_is_refused(lab):
@@ -303,6 +353,22 @@ def test_a_difference_counts_even_when_another_file_is_missing(lab):
     lab.prompt_files("changed")
     lab.sample(1000, 1, "txt").unlink()
     assert view(lab)[0]["matched"] is False
+
+
+@pytest.mark.parametrize("lost", ["absent", "damaged"])
+@pytest.mark.parametrize("sidecars, matched", [("same", None), ("changed", False)])
+def test_a_cell_without_a_picture_proves_nothing(lab, lost, sidecars, matched):
+    lab.prompt_files(sidecars)
+    path = lab.sample(1000, 0)
+    path.unlink() if lost == "absent" else path.write_bytes(b"garbage")
+    assert view(lab)[0]["matched"] is matched
+
+
+def test_a_difference_at_a_cell_without_a_picture_is_no_proof_either(lab):
+    lab.prompt_files("changed")
+    for prompt in (0, 1):
+        lab.sample(2000, prompt).write_bytes(b"garbage")
+    assert view(lab)[0]["matched"] is None
 
 
 def test_a_linked_or_huge_prompt_file_is_not_read(lab):

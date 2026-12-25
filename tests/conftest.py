@@ -10,6 +10,17 @@ from atk_mcp.client import Client
 from atk_mcp.runner import Workbench
 from atk_mcp.store import Store
 
+# Configs that do not confirm where the trainer writes: changes to the process, and the config's
+# name, where None keeps the job's own.
+UNCERTAIN = [
+    ({"training_folder": "/invented/other"}, None),
+    ({"training_folder": "output"}, None),  # relative to a folder we cannot know
+    ({"training_folder": None}, None),
+    ({"name": "other"}, None),
+    ({"name": "<job>"}, "other"),  # the right folder, but files with another name
+    ({}, "other"),
+]
+
 
 def job_config(name: str, training: Path) -> dict:
     """A finished LoRA training as the UI's form writes it. All of it is invented."""
@@ -79,6 +90,16 @@ class Lab:
         for name, value in parts.items():
             both = isinstance(value, dict) and isinstance(process.get(name), dict)
             process[name] = process[name] | value if both else value
+        row["job_config"] = json.dumps(config)
+
+    def misplace(self, job_id: str, process: dict, name: str | None):
+        """Apply one of UNCERTAIN to a job."""
+        row = self.fake.jobs[job_id]
+        if process.get("name") == "<job>":
+            process = process | {"name": row["name"]}
+        self.configure(job_id, **process)
+        config = json.loads(row["job_config"])
+        config["config"]["name"] = name or row["name"]
         row["job_config"] = json.dumps(config)
 
     def log(self, text: str, job_id: str = "j1"):

@@ -6,6 +6,7 @@ import os
 import httpx
 import pytest
 from aitk_fake import touch
+from conftest import UNCERTAIN
 
 from atk_mcp.client import Client, Problem
 from atk_mcp.runner import Workbench
@@ -313,22 +314,9 @@ def test_without_a_log_the_deleted_steps_are_unknown(lab):
     assert got["log_complete"] is None and "log" in got["problems"][0]
 
 
-@pytest.mark.parametrize(
-    "process, name",
-    [
-        ({"training_folder": "/invented/other"}, "mabel"),
-        ({"training_folder": "output"}, "mabel"),  # relative to a folder we cannot know
-        ({"training_folder": None}, "mabel"),
-        ({"name": "other"}, "mabel"),
-        ({"name": "mabel"}, "other"),  # the right folder, but files with another name
-        ({}, "other"),
-    ],
-)
+@pytest.mark.parametrize("process, name", UNCERTAIN)
 def test_an_uncertain_location_gives_no_deleted_steps(lab, process, name):
-    lab.configure("j1", **process)
-    config = json.loads(lab.fake.jobs["j1"]["job_config"])
-    config["config"]["name"] = name
-    lab.set("j1", job_config=json.dumps(config))
+    lab.misplace("j1", process, name)
     got = lab.workbench.list_checkpoints(lab.done_job)
     assert got["deleted_steps"] is None and "elsewhere" in got["problems"][0]
     assert "/invented" not in json.dumps(got)

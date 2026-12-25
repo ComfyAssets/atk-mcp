@@ -12,7 +12,7 @@ from pydantic import Field
 
 from . import outputs
 from .client import Problem
-from .jobs import JobHandle
+from .jobs import JobHandle, writes_to
 from .recipe import process_of
 from .recipe import prompts as job_prompts
 
@@ -37,6 +37,14 @@ NOTE = (
 NO_PICTURES = (
     "There are no still pictures to show. The job may not have sampled yet, sampling may be"
     " off, or its samples are video, sound or text."
+)
+ELSEWHERE = (
+    "The job's config does not confirm that the trainer writes to the folder that AI Toolkit's"
+    " web UI reads. The samples of this job may be elsewhere."
+)
+MIXED = (
+    "A picture of a higher step is older than one of a lower step. The folder may hold samples"
+    " of an earlier run, so the grid may mix runs."
 )
 
 Numbers = Annotated[
@@ -64,6 +72,18 @@ def index(folder: Path) -> dict[int, dict[int, Path]]:
     for step, prompt in sorted(newest):
         found.setdefault(step, {})[prompt] = newest[step, prompt][1]
     return found
+
+
+def mixes_runs(found: dict[int, dict[int, Path]]) -> bool:
+    """Whether a prompt has an older picture at a higher step. found is in order of steps."""
+    newest: dict[int, int] = {}
+    for cells in found.values():
+        for prompt, path in cells.items():
+            made = int(NAME.fullmatch(path.name)["made"])
+            if made < newest.get(prompt, 0):
+                return True
+            newest[prompt] = made
+    return False
 
 
 def spread(steps: list[int], limit: int) -> list[int]:
@@ -153,13 +173,18 @@ def grid(
 
 
 def prompt_files(
-    found: dict[int, dict[int, Path]], steps: list[int], prompts: list[int]
+    found: dict[int, dict[int, Path]],
+    steps: list[int],
+    prompts: list[int],
+    missing: list[Cell],
 ) -> dict[Cell, bytes | None]:
-    """The prompt text beside each picture. None where there is no such file."""
-    pictures = {(s, p): found[s].get(p) for p in prompts for s in steps}
+    """The prompt text beside each picture. None without such a file or a usable picture."""
     return {
-        cell: read(path.with_suffix(".txt"), TEXT_LIMIT) if path else None
-        for cell, path in pictures.items()
+        (step, prompt): None
+        if (step, prompt) in missing
+        else read(found[step][prompt].with_suffix(".txt"), TEXT_LIMIT)
+        for prompt in prompts
+        for step in steps
     }
 
 
@@ -174,6 +199,24 @@ def same_prompts(texts: dict[Cell, bytes | None]) -> bool | None:
     return None if None in texts.values() else True
 
 
+def prompt_texts(
+    row: dict, prompts: list[int], texts: dict[Cell, bytes | None]
+) -> dict:
+    """The user's own words, for a caller that asked for them."""
+    return {
+        "prompt_files": [
+            {"step": step, "prompt": prompt, "text": text.decode("utf-8", "replace")}
+            for (step, prompt), text in texts.items()
+            if text is not None
+        ],
+        "job_prompts": [
+            {"prompt": number, "text": text}
+            for number, text in enumerate(job_prompts(process_of(row)))
+            if number in prompts
+        ],
+    }
+
+
 class Samples:
     def view_samples(
         self,
@@ -182,12 +225,13 @@ class Samples:
         prompts: Numbers | None = None,
         include_text: bool = False,
     ) -> tuple[dict, list[bytes]]:
-        """Show a job's sample pictures in one grid: a row per prompt, a column per step; many steps wrap. Each cell has its step and prompt number, which starts at 0. Without a choice it shows four steps spread over the run and the first four prompts; the limit is 24 cells. baseline_step is 0 when the samples from before the training are shown, else null. missing lists [step, prompt] cells without a usable picture. matched is true only when prompt files prove that each prompt had the same text at all shown steps, false when they differ, and null without that proof, which is usual because AI Toolkit's trainer writes no such files. It says nothing about the seed or other settings. Prompt text is private and comes only with include_text=true; job_prompts is what the job says now, which may have been edited after the sampling."""
+        """Show a job's sample pictures in one grid: a row per prompt, a column per step; many steps wrap. Each cell has its step and prompt number, which starts at 0. Without a choice it shows four steps spread over the run and the first four prompts; the limit is 24 cells. baseline_step is 0 when at least one picture from before the training is shown, else null. missing lists [step, prompt] cells without a usable picture. problems says when the pictures may be from an earlier run or the job's samples may be in another folder. matched is true only when prompt files prove that each prompt had the same text at all shown steps, false when they differ, and null without that proof, which is usual because AI Toolkit's trainer writes no such files. It says nothing about the seed or other settings. Prompt text is private and comes only with include_text=true; job_prompts is what the job says now, which may have been edited after the sampling."""
         row = self._row(job)
         folder = outputs.folder(self.client.settings()["training"], row.get("name"))
         found = index(folder / "samples")
+        problems = [] if writes_to(row, folder) else [ELSEWHERE]
         if not found:
-            raise Problem(NO_PICTURES)
+            raise Problem(" ".join([NO_PICTURES, *problems]))
         all_steps = list(found)
         all_prompts = sorted({prompt for cells in found.values() for prompt in cells})
         steps = chosen("steps", steps, all_steps) or spread(all_steps, DEFAULT_STEPS)
@@ -201,35 +245,24 @@ class Samples:
             )
         picture, missing = grid(found, steps, prompts)
         if len(missing) == len(steps) * len(prompts):
-            raise Problem(NO_PICTURES)
-        texts = prompt_files(found, steps, prompts)
+            raise Problem(" ".join([NO_PICTURES, *problems]))
+        if mixes_runs(found):
+            problems.append(MIXED)
+        texts = prompt_files(found, steps, prompts, missing)
+        baseline = any((0, prompt) not in missing for prompt in prompts)
         data = {
             "job": job,
             "name": row["name"],
             "steps": steps,
             "prompts": prompts,
-            "baseline_step": 0 if 0 in steps else None,
+            "baseline_step": 0 if 0 in steps and baseline else None,
             "missing": [list(cell) for cell in missing],
             "matched": same_prompts(texts),
             "available_steps": all_steps,
             "available_prompts": all_prompts,
+            "problems": problems,
             "note": NOTE,
         }
         if include_text:
-            data["text"] = {
-                "prompt_files": [
-                    {
-                        "step": step,
-                        "prompt": prompt,
-                        "text": text.decode("utf-8", "replace"),
-                    }
-                    for (step, prompt), text in texts.items()
-                    if text is not None
-                ],
-                "job_prompts": [
-                    {"prompt": number, "text": text}
-                    for number, text in enumerate(job_prompts(process_of(row)))
-                    if number in prompts
-                ],
-            }
+            data["text"] = prompt_texts(row, prompts, texts)
         return data, [picture]
