@@ -124,11 +124,11 @@ class Client:
 
     # Requests that only look
 
-    def read(self, path: str, **params) -> Any:
-        """GET one of the routes that change nothing."""
+    def read(self, path: str, *, timeout: float | None = None, **params) -> Any:
+        """GET one of the routes that change nothing. timeout replaces the client's own."""
         if not READS.fullmatch(path):
             raise Problem("This AI Toolkit request is not a permitted read.")
-        data = self._send("GET", path, params=params)
+        data = self._send("GET", path, params=params, timeout=timeout)
         public = PUBLIC.get(path)
         return public(data) if public else data
 
@@ -147,9 +147,9 @@ class Client:
             "hf_token_set": data["hf_token_set"]
         }
 
-    def jobs(self, active: bool = False) -> list[dict]:
+    def jobs(self, active: bool = False, timeout: float | None = None) -> list[dict]:
         """All jobs, newest first; with active, those that run, wait or are stopping."""
-        data = self.read("/api/jobs")
+        data = self.read("/api/jobs", timeout=timeout)
         rows = data.get("jobs") if isinstance(data, dict) else None
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise Problem("AI Toolkit sent a job list that cannot be read.")
@@ -200,13 +200,16 @@ class Client:
         params: dict | None = None,
         body: dict | None = None,
         acts: bool = False,
+        timeout: float | None = None,
     ) -> Any:
         """Send one request and return its JSON. There is no retry, for reads neither.
 
         With acts, a reply that leaves the outcome open raises Uncertain instead of Problem.
         """
         unclear = Uncertain if acts else Problem
-        status, data = self._exchange(method, path, params, encode(body), unclear)
+        status, data = self._exchange(
+            method, path, params, encode(body), unclear, timeout
+        )
         if status == 401:
             raise NeedsToken(
                 "AI Toolkit asks for a token. Set ATK_TOKEN to its AI_TOOLKIT_AUTH value."
@@ -226,11 +229,20 @@ class Client:
                 "The answer is not from AI Toolkit's API. Check ATK_URL and the web UI."
             ) from None
 
-    def _exchange(self, method, path, params, content, unclear) -> tuple[int, bytes]:
+    def _exchange(
+        self, method, path, params, content, unclear, timeout
+    ) -> tuple[int, bytes]:
+        # None means no limit to httpx, so it must not be passed on.
+        limit = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
         headers = {"Content-Type": "application/json"} if content is not None else None
         try:
             with self._http.stream(
-                method, path, params=params, content=content, headers=headers
+                method,
+                path,
+                params=params,
+                content=content,
+                headers=headers,
+                timeout=limit,
             ) as reply:
                 data = bytearray()
                 for chunk in reply.iter_bytes(65536):

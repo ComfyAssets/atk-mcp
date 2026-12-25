@@ -6,6 +6,8 @@ from typing import Any
 from .client import NeedsToken, Problem
 from .grants import enabled
 
+READ_TIMEOUT = 10  # seconds per request: a status must not hang on a UI that hangs
+
 
 def rows(data: Any, key: str) -> list[dict]:
     found = data.get(key) if isinstance(data, dict) else None
@@ -31,13 +33,21 @@ def gpu(row: dict) -> dict:
     }
 
 
+def gpus_of(data: Any) -> list[dict]:
+    """The UI answers 200 with an empty list and an error when it cannot read the GPUs."""
+    if isinstance(data, dict) and data.get("error"):
+        # Not its text: that can hold a path.
+        raise Problem("AI Toolkit could not read the GPU figures.")
+    return [gpu(row) for row in rows(data, "gpus")]
+
+
 class Status:
     def get_status(self) -> dict:
         """Check that AI Toolkit's web UI answers, and list its GPUs, its queues (one per GPU list, with the number of waiting jobs), its active jobs (running, queued or stopping) and the operations ATK_ENABLE allows. A part that could not be read is null, never empty, and problems says why. GPU figures may be five seconds old."""
         reachable, problems = True, []
         gpus = queues = active = None
         try:
-            self.client.read("/api/auth")
+            self._look("auth")
         except Problem as exc:
             reachable = isinstance(exc, NeedsToken)
             problems.append(str(exc))
@@ -50,8 +60,8 @@ class Status:
                     problems.append(str(exc))
                     return None
 
-            gpus = attempt(lambda: [gpu(r) for r in rows(self._look("gpu"), "gpus")])
-            jobs = attempt(lambda: self.client.jobs(active=True))
+            gpus = attempt(lambda: gpus_of(self._look("gpu")))
+            jobs = attempt(lambda: self.client.jobs(active=True, timeout=READ_TIMEOUT))
             if jobs is not None:
                 active = [self._active(job) for job in jobs]
                 queues = attempt(lambda: self._queues(jobs))
@@ -65,7 +75,7 @@ class Status:
         }
 
     def _look(self, name: str) -> Any:
-        return self.client.read(f"/api/{name}")
+        return self.client.read(f"/api/{name}", timeout=READ_TIMEOUT)
 
     def _queues(self, jobs: list[dict]) -> list[dict]:
         waiting = [j.get("gpu_ids") for j in jobs if j.get("status") == "queued"]

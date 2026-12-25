@@ -67,7 +67,10 @@ async def test_the_program_serves_its_tools_over_stdio(session, tmp_path):
     tools = (await session.list_tools()).tools
     assert [t.name for t in tools] == ["get_status", "list_experiments"]
     for tool in tools:
-        assert tool.description and tool.annotations.read_only_hint is True
+        assert tool.description
+        hints = tool.annotations
+        assert hints.read_only_hint is True and hints.destructive_hint is False
+        assert hints.open_world_hint is False
         assert tool.input_schema["additionalProperties"] is False
     result = await session.call_tool("get_status", {})
     assert not result.is_error
@@ -112,14 +115,6 @@ async def test_pictures_follow_the_data(lab, monkeypatch):
     text, picture = result.content
     assert json.loads(text.text) == {"a": 1}
     assert (picture.mime_type, picture.data) == ("image/png", "cG5n")
-
-
-def test_every_tool_declares_what_it_may_change():
-    assert list(server.TOOLS) == ["get_status", "list_experiments"]
-    for kind in server.TOOLS.values():
-        hints = kind.annotations()
-        assert hints.read_only_hint is True and hints.destructive_hint is False
-        assert hints.open_world_hint is False
 
 
 # -- get_status
@@ -211,6 +206,7 @@ def test_a_missing_token_is_not_called_unreachable(lab):
     "reply",
     [
         httpx.Response(500, json={"gpus": [], "error": "/home/x"}),
+        httpx.Response(200, json={"gpus": [], "error": "/home/x not found"}),
         httpx.Response(200, json={"gpus": ["odd"]}),
         httpx.Response(200, json=[]),
     ],
@@ -223,6 +219,20 @@ def test_one_unreadable_part_does_not_hide_the_others(lab, reply):
     assert got["reachable"] is True and got["gpus"] is None
     assert got["queues"] and got["active_jobs"] == []
     assert len(got["problems"]) == 1 and "/home/" not in got["problems"][0]
+
+
+def test_status_does_not_wait_long_for_a_ui_that_never_answers(lab):
+    waits = []
+
+    def handler(request):
+        waits.append(request.extensions["timeout"]["read"])
+        return lab.fake.handle(request)
+
+    workbench = workbench_with(lab, handler)
+    workbench.get_status()
+    assert waits == [10] * 4
+    workbench.client.jobs()  # other tools keep the client's own limit
+    assert waits[4:] == [60]
 
 
 # -- list_experiments
