@@ -22,7 +22,7 @@ TEST = "tests/test_server.py::test_the_program_serves_its_tools_over_stdio"
 # hatchling adds .gitignore, pyproject.toml and PKG-INFO by itself.
 SDIST_FILES = frozenset(
     {".env.example", ".gitignore", "PKG-INFO", "README.md", "pyproject.toml"}
-    | {"THIRD_PARTY_NOTICES.md"}
+    | {"LICENSE", "THIRD_PARTY_NOTICES.md"}
 )
 
 

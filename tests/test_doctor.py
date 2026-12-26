@@ -240,7 +240,7 @@ def test_the_text_report_says_what_to_do(home, capsys, monkeypatch):
     ):
         assert cli.main(args) == 3
         out = capsys.readouterr().out
-        assert out.startswith("atk-mcp 0.4.0\n") and "FAIL  toolkit: " in out
+        assert out.startswith("atk-mcp 0.4.1\n") and "FAIL  toolkit: " in out
         assert "Not ready (exit code 3)." in out
 
 

@@ -1,13 +1,14 @@
 [project]
 name = "atk-mcp"
-version = "0.4.0"
+version = "0.4.1"
 description = "Local MCP server for a running AI Toolkit: inspect LoRA training, set up a new one and run approved plans"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "ComfyAssets" }]
 keywords = ["mcp", "ai-toolkit", "lora"]
-# No license is stated: the owner has not chosen one. The notices cover the ported files.
-license-files = ["THIRD_PARTY_NOTICES.md"]
+# The notices cover the files ported from another project.
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 classifiers = [
     # PyPI refuses an upload with this classifier. Remove it at the first public release.
     "Private :: Do Not Upload",

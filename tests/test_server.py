@@ -48,7 +48,7 @@ async def session(tmp_path, closed_url):
         started = await client.initialize()
         assert (started.server_info.name, started.server_info.version) == (
             "atk",
-            "0.4.0",
+            "0.4.1",
         )
         yield client
 
