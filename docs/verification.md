@@ -143,7 +143,7 @@ Not checked: the numbers against the ComfyUI node on the same pictures, a job wi
 - The call took 38 seconds on the CPU while the GPU was training.
 - This run found one fault: the verdict named winners from step 0 of the running job against the last step of the finished one. Fixed, by a synthetic test only.
 
-Not checked yet: two finished jobs, different trigger words, a different seed, jobs with control pictures.
+Two finished jobs were compared the next day, see below.
 
 ## Caption tools, live (2026-12-25)
 
@@ -157,9 +157,23 @@ On copies of a real dataset of 65 captioned pictures, inside AI Toolkit's datase
 
 Not checked live: `replace`, `remove_term` and `set`, a restore after a later edit, a crash in the middle, a folder with the trainer's caches, and a training started in the web UI while captions are written.
 
+## Three trainings compared, live (2026-12-26)
+
+Three finished trainings of 3000 steps on the same pictures, with the same recipe, prompts and seeds. The second has one changed setting (output preservation switched on). The third has changed captions: a class word added after the trigger with `plan_caption_edit`.
+
+- Both further trainings were started through the server, the third by a plan that waited until the GPU was free. Both finished with every scheduled checkpoint and no errors.
+- `compare_jobs` on two finished jobs: four prompts matched, equal sample settings, and step 0 scored exactly the same in all three jobs.
+- Second against first: exactly one recipe difference was listed, and `one_recorded_difference` was true. Bleed was 38 to 54 in the first job at most steps and between -4 and 7 in the second from step 500 on. Likeness at the best step was 67.6 against 59.5. The pictures agree: the prompts without the trigger show other people.
+- Third against first: the only listed difference was the dataset folder, and the jobs' datasets were reported as different folders. Bleed was about 7 points lower on average over the shared steps, likeness about equal.
+- Third against second: two differences listed, `one_recorded_difference` false, and the second job named better on likeness, bleed and separation.
+- `score_samples` named step 2500 as the lead in the second job. The person had picked step 2500 in the first job by eye.
+
+This is one run of each with one seed per prompt. A higher score did not always mean a better-looking face: by eye, the close-up faces of the second job looked more distorted than those of the third.
+
+Not checked yet: different trigger words, a different seed, jobs with control pictures.
+
 ## Not tested live
 
-- `compare_jobs`.
 - A lost reply.
 - A stopped job whose process still lives.
 - A checkpoint or dataset that is changed after the plan.
