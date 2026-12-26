@@ -155,7 +155,13 @@ On copies of a real dataset of 65 captioned pictures, inside AI Toolkit's datase
 - `plan_caption_restore`: every caption came back byte for byte, compared by SHA-256.
 - The same edit was then made again, and that copy became the dataset of a further training.
 
-Not checked live: `replace`, `remove_term` and `set`, a restore after a later edit, a crash in the middle, a folder with the trainer's caches, and a training started in the web UI while captions are written.
+On 2026-12-26, on a scratch copy of ten captioned pictures:
+
+- `replace` changed a phrase in all ten captions, and `remove_term` then removed the new phrase from all ten.
+- A restore of the first edit was refused while the second edit was in place, and named the pictures.
+- Restoring the second edit and then the first brought every caption back byte for byte, compared by SHA-256.
+
+Not checked live: `set`, a crash in the middle, a folder with the trainer's caches, and a training started in the web UI while captions are written.
 
 ## Three trainings compared, live (2026-12-26)
 
@@ -169,6 +175,8 @@ Three finished trainings of 3000 steps on the same pictures, with the same recip
 - `score_samples` named step 2500 as the lead in the second job. The person had picked step 2500 in the first job by eye.
 
 This is one run of each with one seed per prompt. A higher score did not always mean a better-looking face: by eye, the close-up faces of the second job looked more distorted than those of the third.
+
+The person then marked the pictures they would keep, on a review page with every sample. Five of eight marks were at step 2500, the step the scores also led with. But the job with the highest likeness score and no bleed got one mark, and the other two got four and three. One mark was on a picture without the trigger, which the score counts as bleed. So a score can rank the trainings differently from the person's eye, and it stays a lead to look at, not a verdict.
 
 Not checked yet: different trigger words, a different seed, jobs with control pictures.
 
