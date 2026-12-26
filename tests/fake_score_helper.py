@@ -1,7 +1,8 @@
 """Stands in for score_helper.py: started the same way, it answers from a table.
 
 ATK_SCORE_SOURCE holds the table: table.json has a score for "<step>_<prompt>" (null means no
-face, "unreadable" a broken file), "mode" for a way to fail, and "reply" for changes to the
+face, "unreadable" a broken file), or for "<job's name>/<step>_<prompt>" when there are several
+jobs, "mode" for a way to fail, and "reply" for changes to the
 answer. The request is kept beside it.
 """
 
@@ -40,7 +41,9 @@ else:
     scores, unreadable = {}, []
     for image in request["images"]:
         step, prompt = re.search(r"__(\d+)_(\d+)\.", image["path"]).groups()
-        score = table["scores"].get(f"{int(step)}_{int(prompt)}", 0.1)
+        cell = f"{int(step)}_{int(prompt)}"
+        own = f"{Path(image['path']).parent.parent.name}/{cell}"
+        score = table["scores"].get(own, table["scores"].get(cell, 0.1))
         if score == "unreadable":
             unreadable.append(image["id"])
         else:

@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 import threading
 from functools import cached_property
 from pathlib import Path
@@ -9,6 +10,7 @@ import pytest
 from aitk_fake import Fake, Trainer, end, touch
 from PIL import Image
 
+from atk_mcp import scoring
 from atk_mcp.client import Client
 from atk_mcp.runner import Workbench
 from atk_mcp.store import Store
@@ -270,3 +272,17 @@ def lab(tmp_path, fake, client, monkeypatch):
 @pytest.fixture
 def grant(monkeypatch):
     return lambda *names: monkeypatch.setenv("ATK_ENABLE", ",".join(names))
+
+
+@pytest.fixture
+def score_source(tmp_path, monkeypatch) -> Path:
+    """The optional set-up of the likeness scores, with the stand-in for the helper."""
+    source, models = tmp_path / "source", tmp_path / "models"
+    touch(source / "kikotools/tools/likeness_score", "logic.py")
+    touch(models, "det_10g.onnx", "adaface_vit_base_webface4m.safetensors")
+    monkeypatch.setenv("ATK_SCORE_PYTHON", sys.executable)
+    monkeypatch.setenv("ATK_SCORE_SOURCE", str(source))
+    monkeypatch.setenv("ATK_SCORE_MODELS", str(models))
+    fake = Path(__file__).with_name("fake_score_helper.py")
+    monkeypatch.setattr(scoring, "HELPER", fake)
+    return source

@@ -30,7 +30,7 @@ Planning needs no permission. A plan says which one it needs (`needs_grant`) and
 
 ## All tools
 
-Twelve tools change nothing in AI Toolkit. Only `run_experiment` does. All tools keep short records on your own computer, such as the codes above.
+Thirteen tools change nothing in AI Toolkit. Only `run_experiment` does. All tools keep short records on your own computer, such as the codes above.
 
 | Tool | What it returns | What it does not return |
 |---|---|---|
@@ -40,6 +40,7 @@ Twelve tools change nothing in AI Toolkit. Only `run_experiment` does. All tools
 | `list_checkpoints` | File name, step and size of the checkpoints that exist, and the steps whose file was deleted | The folder, or which checkpoint is best |
 | `view_samples` | **One picture** with samples side by side, by step and prompt number | Prompt text, unless `include_text` is set. Scores |
 | `score_samples` | For each step, how much the faces look like the person in the training pictures, with and without the trigger | Pictures, paths, prompt text, or a verdict |
+| `compare_jobs` | Whether the samples of one job are better than those of another, on matched prompts, and which settings differ | Pictures, prompt text, triggers, names, paths, or a cause |
 | `list_models` | The models of AI Toolkit's form for a new job, and which of them a plan can use | Whether a model is already downloaded |
 | `list_datasets` | Names of the datasets and the number of pictures | Pictures, captions, folders |
 | `plan_new_training` | A plan for a new training: what it starts from, the dataset's name, settings, counts of pictures and captions, the expected files and their steps, and warnings | The text of prompts and captions, and folders. Of free text it gives the length |
@@ -96,6 +97,45 @@ A score is the similarity of two faces times 100: the largest face of a sample a
 **Which training pictures.** Those of the dataset in the job's config, if it is one folder inside AI Toolkit's datasets folder. Otherwise give a handle from `list_datasets` in `dataset`.
 
 **Licence.** The two face models are for non-commercial research use only. You install them yourself; ATK MCP never ships or downloads them.
+
+### Compare two jobs
+
+`compare_jobs` answers “is this training better than that one, and on what evidence?”. Give two jobs: `job` and `compare_to`. It uses the samples that both already made and scores them like `score_samples`, so it needs the same [optional set-up](install.md#likeness-scores-optional). It renders nothing and needs no permission. Every difference is **`job` minus `compare_to`**, in points.
+
+Both jobs are measured against the same training pictures: those of the dataset that `job` trained on, or the `ds-…` handle that you give in `references`.
+
+**What is paired.** Prompt 0 of one job with prompt 0 of the other, and so on, but only when
+
+- the texts are the same. Each job's own trigger word may differ: it counts as the same thing in the same place;
+- both prompts have their job's trigger, or both have none;
+- the conditioning pictures are the same: control pictures, and an adapter's test pictures, which AI Toolkit gives to the prompts in turn. Only their places are compared, not the files;
+- the sample settings are equal: `seed`, `walk_seed`, `sample_steps`, `guidance_scale`, `width`, `height`, `sampler`, and the less common ones such as the negative prompt. A seed or size that one prompt sets for itself counts too, also as an option in its text (`--d 42`). A random seed (`-1`) never matches.
+
+One different setting means that **no** pictures are paired. The scores of each job are still shown.
+
+| Field | Meaning |
+|---|---|
+| `verdict` | `result` (see below), `detail` in words, and `better`: what each job does better on average |
+| `jobs` | For each job its family (`null` when `list_models` does not know it), state, scored steps, last and best step and `problems`. `dataset` is `same_folder`, `different_folders` or `unknown` |
+| `matched` | The paired prompt numbers, why others are not paired, and which sample settings differ |
+| `recipe_differences` | Every setting that differs between the two configs. Numbers, switches and AI Toolkit's own choices are shown; anything else only as `differs`. Settings with a name that AI Toolkit's own list does not have are one entry, `other settings`, with their `count` |
+| `scores` | Likeness, bleed and separation of each job at each scored step, over all its prompts |
+| `paired` | The difference for each paired prompt at each step that both jobs have. `null` means that a face is missing on one side |
+| `summary` | `last`: each job's last sampled step. `best`: each job's step with the highest likeness that reaches the match line. `same_steps`: all steps that both have. Each with the mean difference and the pairs that each job wins, for prompts with the trigger (more is better) and without it (less is better). When a job has not finished and the last steps differ, `last` has `comparable: false` with the `reason`, and it does not count for `verdict` |
+
+| `result` | Meaning |
+|---|---|
+| `observed_difference` | At least one pair that counts differs by more than 3 points |
+| `no_clear_difference` | No pair that counts differs by more than 3 points. `detail` says so when a job has not finished |
+| `unmatched` | No prompt matches |
+| `unmatched_settings` | The sample settings differ |
+| `not_scored` | The optional set-up is missing, or no pair shows a face on both sides |
+
+`one_recorded_difference` is true when the pictures could be compared and exactly one setting differs between the configs. **Even then it is not a proven cause:** there is one run of each.
+
+**What it cannot see.** It reads the configs as they are now. Captions or pictures that you changed in the same dataset folder are not in a config, so they are not in `recipe_differences`. If the two jobs trained on different folders, the references can favour `job`; `caveats` says so. Read the caveats, and look at the pictures of both jobs with `view_samples`.
+
+**Limits.** At most 120 pictures of each job. When a job has more, both keep the same steps where possible, and always their own last one. `steps_left_out` lists the rest, and the best step is the best of the scored ones. With two full jobs the helper may need up to ten minutes before it is stopped. If your client stops waiting before that, there is no smaller choice yet.
 
 ### Old checkpoints
 

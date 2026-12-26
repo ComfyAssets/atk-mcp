@@ -103,6 +103,7 @@ All except Claude Code replace an existing entry named `atk` without asking. The
 - “Plan a new training for my new dataset with the recipe of my last job. Do not run it.”
 - “Did this training run into errors?”
 - “Score the samples of my last training against its training pictures, and show me the best steps.” (needs an [optional set-up](docs/install.md#likeness-scores-optional))
+- “Is my last training better than the one before? Compare their samples and tell me what changed.” (needs the same set-up)
 - “How many steps would I lose if I stopped this job now?”
 
 ## Allow it to do more

@@ -2,6 +2,16 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow semantic versioning; before 1.0 a minor version may change tool inputs. Version 0.1.0 is pinned to a commit in the README; it has no tag and no package on a public index.
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- `compare_jobs`: compares two trainings on the samples they already made. It pairs only the same prompts with the same sample settings and conditioning pictures, scores both jobs against the same training pictures, and lists the settings that differ between the two configs. It needs the optional set-up of `score_samples`.
+
+### Changed
+
+- `score_samples` no longer names its argument in the message that asks for a dataset, because `compare_jobs` gives the same message.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

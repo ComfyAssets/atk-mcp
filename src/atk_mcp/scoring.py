@@ -51,7 +51,7 @@ KINDS = ("import error", "file missing", "out of memory")
 NOT_READABLE = "The scoring helper's answer cannot be read."
 WHICH_DATASET = (
     "This job does not name one single folder in AI Toolkit's datasets folder to compare with."
-    " Choose a dataset from list_datasets and give its handle in dataset."
+    " Choose a dataset from list_datasets and give its handle."
 )
 NO_TRIGGER = (
     "The job has no trigger, so every prompt counts as one without it. Likeness cannot be told"
@@ -222,6 +222,30 @@ def similarities(
     }
     seconds = SECONDS + SECONDS_PER_PICTURE * (len(references) + len(images))
     return understood(*ask(setup, request, seconds), set(images))
+
+
+def score_cells(
+    setup: ScoreSetup, references: list[Path], jobs: list[tuple[Found, list[int]]]
+) -> tuple[Reply, list[dict[Cell, float | None]]]:
+    """One run of the helper for the chosen steps of each job, and the scores of each job.
+
+    A picture that could not be read has no score there; None means that it shows no face.
+    """
+    cells = [
+        (number, (step, prompt))
+        for number, (found, steps) in enumerate(jobs)
+        for step in steps
+        for prompt in found[step]
+    ]
+    images = {
+        f"s{i}": jobs[number][0][step][prompt]
+        for i, (number, (step, prompt)) in enumerate(cells)
+    }
+    reply, scores = similarities(setup, references, images), [{} for _ in jobs]
+    for i, (number, cell) in enumerate(cells):
+        if f"s{i}" in reply.scores:
+            scores[number][cell] = reply.scores[f"s{i}"]
+    return reply, scores
 
 
 # -- which pictures
@@ -400,6 +424,25 @@ def doubts(row: dict, rows: list[dict], kinds: dict) -> list[str]:
     return found
 
 
+def not_scored(count: int) -> list[str]:
+    """What is said about sample files without a score, if there are any."""
+    if not count:
+        return []
+    return [
+        f"{count} sample file(s) were not scored: not a readable still picture, or"
+        f" larger than {PICTURE_LIMIT // 1024**2} MiB."
+    ]
+
+
+def shown_lines(reply: Reply) -> dict:
+    return {name: shown(line) for name, line in reply.lines.model_dump().items()}
+
+
+def shown_references(reply: Reply) -> dict:
+    found = reply.references.model_dump()
+    return found | {"own_median": shown(found["own_median"])}
+
+
 class Scoring:
     def score_samples(
         self,
@@ -421,31 +464,19 @@ class Scoring:
             if dataset
             else trained_on(process_of(row), folders["datasets"])
         )
-        cells = [(step, prompt) for step in chosen for prompt in found[step]]
-        images = {f"s{i}": found[s][p] for i, (s, p) in enumerate(cells)}
-        reply = similarities(setup, references_in(source), images)
-        scores = {
-            cell: reply.scores[f"s{i}"]
-            for i, cell in enumerate(cells)
-            if f"s{i}" in reply.scores
-        }
-        kinds = triggered(row, sorted({prompt for _, prompt in cells}))
+        reply, (scores,) = score_cells(setup, references_in(source), [(found, chosen)])
+        kinds = triggered(row, sorted({p for step in chosen for p in found[step]}))
         scored = table(scores, chosen, kinds)
-        if unused := unused + len(reply.unreadable):
-            problems.append(
-                f"{unused} sample file(s) were not scored: not a readable still picture, or"
-                f" larger than {PICTURE_LIMIT // 1024**2} MiB."
-            )
-        lines = {k: shown(v) for k, v in reply.lines.model_dump().items()}
-        references = reply.references.model_dump()
-        references["own_median"] = shown(references["own_median"])
+        problems += not_scored(unused + len(reply.unreadable))
+        lines = shown_lines(reply)
         return {
             "job": job,
             "name": row["name"],
             "scored": True,
             **scored,
             "steps_left_out": [] if steps else sorted(set(found) - set(chosen)),
-            "references": {"dataset": dataset or "of the job"} | references,
+            "references": {"dataset": dataset or "of the job"}
+            | shown_references(reply),
             "lines": lines,
             "leads": leads(scored["steps"], lines["match"]),
             "problems": problems + doubts(row, scored["steps"], kinds),

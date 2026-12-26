@@ -40,6 +40,7 @@ Keep names, trigger words, paths and pictures of real people out of this page.
 | Area | Offline | Live |
 |---|---|---|
 | `score_samples` | Yes, with a stand-in for the helper, and the real helper with stand-ins for KikoTools and its packages | Once, on one finished job: see below |
+| `compare_jobs` | Yes, with a stand-in for the helper | Once, on a finished job and one still running: see below |
 
 ## Live check without a training (2026-12-25)
 
@@ -132,8 +133,20 @@ Plans from a preset now warn about the memory settings. This was tested only off
 
 Not checked: the numbers against the ComfyUI node on the same pictures, a job without a trigger, pictures without a face, more than 120 pictures, and the time limit on a real run.
 
+## Comparing two jobs, live (2026-12-25)
+
+`compare_jobs` ran on a finished job of 3000 steps and a second job that was still training. The second job has the same dataset, recipe, prompts and seeds, and one changed setting.
+
+- All four prompts were matched, the sample settings were equal, and exactly one recipe difference was listed, by its setting name.
+- At step 0, before any training, all four pairs scored exactly the same in both jobs. That is the proof that the pictures are made the same way in both.
+- The call took 38 seconds on the CPU while the GPU was training.
+- This run found one fault: the verdict named winners from step 0 of the running job against the last step of the finished one. Fixed, by a synthetic test only.
+
+Not checked yet: two finished jobs, different trigger words, a different seed, jobs with control pictures.
+
 ## Not tested live
 
+- `compare_jobs`.
 - A lost reply.
 - A stopped job whose process still lives.
 - A checkpoint or dataset that is changed after the plan.

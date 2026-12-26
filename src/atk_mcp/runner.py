@@ -11,6 +11,7 @@ from pydantic import Field
 
 from .actions import JobActions
 from .client import Client, Problem
+from .compare import Compare
 from .datasets import Datasets
 from .grants import GRANTS, enabled
 from .history import History
@@ -51,6 +52,7 @@ class Workbench(
     Jobs,
     Samples,
     Scoring,
+    Compare,
     Models,
     Datasets,
     NewTraining,

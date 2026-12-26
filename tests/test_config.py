@@ -249,7 +249,7 @@ def test_the_installed_command_prints_its_version(tmp_path):
         encoding="utf-8",
         timeout=60,
     )
-    assert (done.returncode, done.stdout) == (0, "atk-mcp 0.2.0\n"), done.stderr
+    assert (done.returncode, done.stdout) == (0, "atk-mcp 0.3.0\n"), done.stderr
 
 
 def test_an_uninstalled_package_has_an_unknown_version(monkeypatch):

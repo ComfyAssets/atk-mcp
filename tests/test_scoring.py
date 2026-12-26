@@ -17,7 +17,6 @@ from mcp import Client as McpClient
 from atk_mcp import samples, scoring, server
 from atk_mcp.client import Problem
 
-FAKE = Path(__file__).with_name("fake_score_helper.py")
 WITH, WITHOUT = {"prompt": "[trigger] on a hill"}, {"prompt": "a person on a hill"}
 
 
@@ -60,15 +59,8 @@ class Scores:
 
 
 @pytest.fixture
-def scores(lab, tmp_path, monkeypatch):
-    source, models = tmp_path / "source", tmp_path / "models"
-    touch(source / "kikotools/tools/likeness_score", "logic.py")
-    touch(models, "det_10g.onnx", "adaface_vit_base_webface4m.safetensors")
-    monkeypatch.setenv("ATK_SCORE_PYTHON", sys.executable)
-    monkeypatch.setenv("ATK_SCORE_SOURCE", str(source))
-    monkeypatch.setenv("ATK_SCORE_MODELS", str(models))
-    monkeypatch.setattr(scoring, "HELPER", FAKE)
-    return Scores(lab, source)
+def scores(lab, score_source):
+    return Scores(lab, score_source)
 
 
 def running(pid: int) -> bool:

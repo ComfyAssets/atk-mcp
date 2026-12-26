@@ -48,7 +48,7 @@ async def session(tmp_path, closed_url):
         started = await client.initialize()
         assert (started.server_info.name, started.server_info.version) == (
             "atk",
-            "0.2.0",
+            "0.3.0",
         )
         yield client
 
@@ -76,6 +76,7 @@ async def test_the_program_serves_its_tools_over_stdio(session, tmp_path):
         "list_checkpoints",
         "view_samples",
         "score_samples",
+        "compare_jobs",
         "list_models",
         "list_datasets",
         "plan_new_training",
