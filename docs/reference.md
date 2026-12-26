@@ -30,7 +30,7 @@ Planning needs no permission. A plan says which one it needs (`needs_grant`) and
 
 ## All tools
 
-Eleven tools change nothing in AI Toolkit. Only `run_experiment` does. All tools keep short records on your own computer, such as the codes above.
+Twelve tools change nothing in AI Toolkit. Only `run_experiment` does. All tools keep short records on your own computer, such as the codes above.
 
 | Tool | What it returns | What it does not return |
 |---|---|---|
@@ -39,6 +39,7 @@ Eleven tools change nothing in AI Toolkit. Only `run_experiment` does. All tools
 | `get_job` | One job's recipe, counts of errors and saves in its log, and the trend of the loss | Lines of the log. Prompts, trigger, model name and status text come only with `include_text` |
 | `list_checkpoints` | File name, step and size of the checkpoints that exist, and the steps whose file was deleted | The folder, or which checkpoint is best |
 | `view_samples` | **One picture** with samples side by side, by step and prompt number | Prompt text, unless `include_text` is set. Scores |
+| `score_samples` | For each step, how much the faces look like the person in the training pictures, with and without the trigger | Pictures, paths, prompt text, or a verdict |
 | `list_models` | The models of AI Toolkit's form for a new job, and which of them a plan can use | Whether a model is already downloaded |
 | `list_datasets` | Names of the datasets and the number of pictures | Pictures, captions, folders |
 | `plan_new_training` | A plan for a new training: what it starts from, the dataset's name, settings, counts of pictures and captions, the expected files and their steps, and warnings | The text of prompts and captions, and folders. Of free text it gives the length |
@@ -61,9 +62,40 @@ What a tool returns goes to your AI client, and usually to the company that runs
 
 **Log counts** are lines, not accidents: one crash can give several. Only the last run is counted, and only the last 5 MiB of a long log.
 
-**Samples.** `view_samples` shows at most 24 pictures, in one grid. Without a choice it shows four steps, spread over the training, and the first four prompts. **You judge them by eye: version 0.1 gives no scores.** Compare pictures of the same prompt number. `baseline_step` is 0 when a picture from before the training is in the grid. `matched` is normally `null`, because AI Toolkit does not write down the prompt beside each picture. Video, sound and text samples are not shown. A full grid can be a large picture: 2.0 to 3.8 MB in our live check. Claude Code and Codex showed grids of 16 and 20 pictures; the other clients have not been tried.
+**Samples.** `view_samples` shows at most 24 pictures, in one grid. Without a choice it shows four steps, spread over the training, and the first four prompts. **You judge them by eye;** [`score_samples`](#likeness-scores) can add numbers. Compare pictures of the same prompt number. `baseline_step` is 0 when a picture from before the training is in the grid. `matched` is normally `null`, because AI Toolkit does not write down the prompt beside each picture. Video, sound and text samples are not shown. A full grid can be a large picture: 2.0 to 3.8 MB in our live check. Claude Code and Codex showed grids of 16 and 20 pictures; the other clients have not been tried.
 
 If a job was trained again into the same folder, old and new samples can be mixed. `problems` warns when the times of the files show it.
+
+### Likeness scores
+
+`score_samples` puts numbers on what the grid shows, for a LoRA of one person. It needs an [optional set-up](install.md#likeness-scores-optional) with the settings `ATK_SCORE_PYTHON`, `ATK_SCORE_SOURCE` and `ATK_SCORE_MODELS`. Without it, `scored` is `false` and `detail` names the setting. It needs no permission, because it only reads and uses the CPU.
+
+A score is the similarity of two faces times 100: the largest face of a sample against the training pictures, on average. The numbers are those of the Kiko Likeness Score node. A score can be a little below 0.
+
+| Field | Meaning |
+|---|---|
+| `likeness` | The mean score of the pictures whose prompt holds the job's trigger |
+| `bleed` | The same for the prompts without the trigger. High means that the person appears where nobody asked |
+| `separation` | Likeness minus bleed |
+| `no_face` | Pictures without a face. They are not in the means |
+| `lines` | 42 or more is a match, 36 or more is borderline |
+| `references` | How many training pictures were used, and `own_median`: what they score against each other. Do not expect more than that from a sample |
+| `leads` | The steps with the highest separation among those whose likeness reaches the match line. Equal steps are all named. It can be empty |
+
+`null` means that there was no face, or no such prompt. Without a trigger in the job, every prompt counts as one without it: likeness cannot be told from bleed, and there are no leads. The same is true when no picture without the trigger shows a face, so use a sample prompt such as “a person in a garden”.
+
+**A score is a hint, not a verdict:**
+
+- Training previews are one seed per prompt at preview settings. Small differences between steps mean little.
+- The references are the training pictures themselves. The scores say nothing about new poses, and nothing about style, hands or picture quality.
+- Look at the pictures of a lead with `view_samples` before you choose a checkpoint. Its file may already be deleted: see `list_checkpoints`.
+- Which prompts hold the trigger comes from the job as it is now. If you edited the prompts after the training, the scores can be in the wrong column.
+
+**Limits.** One call scores at most 120 pictures. Without `steps`, a longer run is thinned evenly, with the first and the last step, and `steps_left_out` lists the rest. At most 24 training pictures are used, spread evenly by file name. Links and files above 32 MiB are left out. The helper is stopped after 60 seconds plus 2 seconds for each picture, so a call can take minutes. If your client stops waiting before that, choose fewer steps.
+
+**Which training pictures.** Those of the dataset in the job's config, if it is one folder inside AI Toolkit's datasets folder. Otherwise give a handle from `list_datasets` in `dataset`.
+
+**Licence.** The two face models are for non-commercial research use only. You install them yourself; ATK MCP never ships or downloads them.
 
 ### Old checkpoints
 

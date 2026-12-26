@@ -53,6 +53,9 @@ ATK_URL=http://127.0.0.1:8675
 ATK_TOKEN=
 ATK_ENABLE=
 ATK_STATE=
+ATK_SCORE_PYTHON=
+ATK_SCORE_SOURCE=
+ATK_SCORE_MODELS=
 ```
 
 | Name | Meaning |
@@ -61,6 +64,7 @@ ATK_STATE=
 | `ATK_TOKEN` | Only needed if you started AI Toolkit with `AI_TOOLKIT_AUTH`. Use the same value. It is not your Hugging Face token. |
 | `ATK_ENABLE` | What ATK MCP may do. Empty means look and plan only. The names are `train_create`, `train_start`, `train_save` and `train_stop`, separated by commas **without spaces**. A name with a space before it is ignored. [What each one allows](reference.md#permissions). |
 | `ATK_STATE` | The folder for plans and records, as an absolute path. Empty means `~/.local/state/atk-mcp`. |
+| `ATK_SCORE_PYTHON`, `ATK_SCORE_SOURCE`, `ATK_SCORE_MODELS` | Only for `score_samples`: see [likeness scores](#likeness-scores-optional). Empty means that this tool is off. |
 
 Restart your client after a change.
 
@@ -73,7 +77,7 @@ atk-mcp --version
 atk-mcp doctor          # add --json for scripts
 ```
 
-`doctor` checks the settings file, the permissions you gave, the state folder, AI Toolkit's address, the token and AI Toolkit's folders. It only reads. Its report has no token. The only path in it is that of the settings file.
+`doctor` checks the settings file, the permissions you gave, the state folder, AI Toolkit's address, the token, AI Toolkit's folders and the files for likeness scores. It only reads. Its report has no token. The only path in it is that of the settings file.
 
 | Exit code | Meaning |
 |---|---|
@@ -97,6 +101,20 @@ Until then, `get_status`, `list_jobs` and `list_models` work. `list_datasets` ne
 `doctor` gives the same message when a folder exists and you may not read it, when its path in AI Toolkit's settings is not absolute, or when AI Toolkit runs in a container and sees other paths.
 
 Then [connect your client](clients.md).
+
+## Likeness scores (optional)
+
+`score_samples` compares the faces in a job's samples with the training pictures. ATK MCP has no face packages. It starts a small helper with another Python that you already have, and the helper uses the scoring code of [KikoTools](https://github.com/ComfyAssets/ComfyUI-KikoTools), the same as the Kiko Likeness Score node. All three settings are needed, as absolute paths:
+
+| Name | Meaning |
+|---|---|
+| `ATK_SCORE_PYTHON` | The Python program to use, for example the one in ComfyUI's virtual environment. It needs the packages of the node: `torch`, `numpy`, `pillow`, `safetensors`, `onnxruntime`, OpenCV, and whatever else KikoTools itself loads. |
+| `ATK_SCORE_SOURCE` | Your KikoTools folder, version 1.12.0 or newer: the one that holds `kikotools`. |
+| `ATK_SCORE_MODELS` | The folder with `det_10g.onnx` and `adaface_vit_base_webface4m.safetensors`. The node keeps them in ComfyUI's `models/face_identity`. |
+
+**The two face models are for non-commercial research use only.** You install them yourself, for example by running the node once. ATK MCP never ships or downloads them.
+
+The settings name code that ATK MCP runs with your rights, so name only folders that you trust. The scoring uses the CPU, so a training can go on. `doctor` has a line `scoring` that says whether the files are there. It does not start the helper.
 
 ## Update, go back, remove
 

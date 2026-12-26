@@ -35,6 +35,12 @@ Keep names, trigger words, paths and pictures of real people out of this page.
 | Codex CLI | Used live for one session: the read tools, pictures, planning and the refusal without a grant |
 | Gemini CLI, OpenCode, Antigravity CLI | Not tested. Only the entry that `atk-mcp config` prints was checked |
 
+## After version 0.1
+
+| Area | Offline | Live |
+|---|---|---|
+| `score_samples` | Yes, with a stand-in for the helper, and the real helper with stand-ins for KikoTools and its packages | Once, on one finished job: see below |
+
 ## Live check without a training (2026-12-25)
 
 AI Toolkit's web UI was started for this check. Its queue was off and nothing waited.
@@ -113,6 +119,18 @@ Claude Code and Codex each had the server connected over stdio for one session. 
 | The same preset with `train.cache_text_embeddings` set to true | Created and started through plans. It finished its 20 steps, with the step file at 10 and the final file. The log showed no error |
 
 Plans from a preset now warn about the memory settings. This was tested only offline.
+
+## Likeness scores, live (2026-12-25)
+
+`score_samples` ran on one finished job of 3000 steps with the real KikoTools scoring code and the real face models, through ComfyUI's Python on the CPU.
+
+- 52 sample pictures (13 steps, 4 prompts) against 24 training pictures took 33 seconds. Every picture and every reference had a face.
+- Step 0, before training, scored near 0 for likeness and bleed. Later steps scored between 40 and 60 for likeness, below the references' own median of about 65.
+- The step with the highest likeness was the one the owner had picked by eye from the sample grid.
+- Bleed was above the match line at most steps, which also fits what the grid shows.
+- A second run after the review fixes gave the same numbers.
+
+Not checked: the numbers against the ComfyUI node on the same pictures, a job without a trigger, pictures without a face, more than 120 pictures, and the time limit on a real run.
 
 ## Not tested live
 

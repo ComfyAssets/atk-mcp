@@ -137,6 +137,20 @@ def check_state() -> Check:
     )
 
 
+def check_scoring() -> Check:
+    """The optional set-up of score_samples. Never a failure."""
+    if not any(os.getenv(name, "").strip() for name in config.SCORE_SETTINGS):
+        return skip("scoring", "Likeness scores are not set up. They are optional.")
+    try:
+        config.score_setup()
+    except config.NotSetUp as exc:
+        fix = "Correct it, or leave the three ATK_SCORE settings empty."
+        return warn("scoring", str(exc), fix)
+    return ok(
+        "scoring", "The files for likeness scores are there. Nothing was started."
+    )
+
+
 # -- AI Toolkit
 
 
@@ -236,6 +250,7 @@ def run(
         check_grants(),
         check_state(),
         *check_toolkit(transport),
+        check_scoring(),
     ]
 
 

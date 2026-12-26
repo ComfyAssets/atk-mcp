@@ -10,12 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import check_package  # noqa: E402
 
-INFO = "atk_mcp-0.1.0.dist-info"
+INFO = "atk_mcp-0.2.0.dist-info"
 
 
 def wheel(folder: Path, *extra: str, without: str = "") -> Path:
     names = [f"atk_mcp/{n}" for n in check_package.sources() if n != without]
-    path = folder / "atk_mcp-0.1.0-py3-none-any.whl"
+    path = folder / "atk_mcp-0.2.0-py3-none-any.whl"
     with zipfile.ZipFile(path, "w") as archive:
         for name in [*names, f"{INFO}/METADATA", f"{INFO}/RECORD", *extra]:
             archive.writestr(name, "")

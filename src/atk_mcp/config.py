@@ -24,10 +24,18 @@ from dotenv.parser import parse_stream
 
 NAME = "atk-mcp"
 VARIABLE = "ATK_CONFIG"
+# The optional set-up of score_samples: another Python, a KikoTools checkout and two model files.
+SCORE_SETTINGS = ("ATK_SCORE_PYTHON", "ATK_SCORE_SOURCE", "ATK_SCORE_MODELS")
+SCORE_CODE = Path("kikotools", "tools", "likeness_score", "logic.py")
+DETECTOR, ADAFACE = "det_10g.onnx", "adaface_vit_base_webface4m.safetensors"
 
 
 class Problem(Exception):
     """Safe to show to a client."""
+
+
+class NotSetUp(Problem):
+    """The optional set-up of score_samples is missing or wrong. The text names the setting."""
 
 
 def package_version() -> str:
@@ -163,3 +171,42 @@ def load(explicit: str | None = None) -> Source:
             file=sys.stderr,
         )
     return source
+
+
+@dataclass(frozen=True)
+class ScoreSetup:
+    python: Path
+    source: Path
+    detector: Path
+    adaface: Path
+
+
+def score_setup() -> ScoreSetup:
+    """The settings of score_samples. Looks at the files and starts nothing."""
+    values = {name: os.getenv(name, "").strip() for name in SCORE_SETTINGS}
+    if missing := [name for name, value in values.items() if not value]:
+        raise NotSetUp(
+            f"Likeness scores need an optional set-up. Not set: {', '.join(missing)}."
+            " The installation guide explains it."
+        )
+    try:
+        # Not resolved: a virtual environment's Python is a link and works only by that name.
+        paths = {name: Path(value).expanduser() for name, value in values.items()}
+    except RuntimeError:
+        raise NotSetUp(
+            "The home folder for the ATK_SCORE settings was not found."
+        ) from None
+    for name, path in paths.items():
+        if not path.is_absolute():
+            raise NotSetUp(f"{name} must be an absolute path.")
+    python, source, models = paths.values()
+    if not (os.path.isfile(python) and os.access(python, os.X_OK)):
+        raise NotSetUp("ATK_SCORE_PYTHON is not a program that can be started.")
+    if not os.path.isfile(source / SCORE_CODE):
+        raise NotSetUp(
+            "ATK_SCORE_SOURCE is not a KikoTools checkout with the likeness score."
+        )
+    for name in (DETECTOR, ADAFACE):
+        if not os.path.isfile(models / name):
+            raise NotSetUp(f"ATK_SCORE_MODELS does not hold the file {name}.")
+    return ScoreSetup(python, source, models / DETECTOR, models / ADAFACE)

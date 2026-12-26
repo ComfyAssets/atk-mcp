@@ -19,6 +19,7 @@ from .models import Models
 from .new_training import NewTraining
 from .run_record import Run
 from .samples import Samples
+from .scoring import Scoring
 from .status import Status
 from .store import UNAVAILABLE, UNKNOWN, WORKER, StorageError, Store
 
@@ -46,7 +47,15 @@ def busy(reasons: list[str]) -> dict:
 
 
 class Workbench(
-    Status, Jobs, Samples, Models, Datasets, NewTraining, JobActions, History
+    Status,
+    Jobs,
+    Samples,
+    Scoring,
+    Models,
+    Datasets,
+    NewTraining,
+    JobActions,
+    History,
 ):
     def __init__(self, client: Client, store: Store):
         self.client = client

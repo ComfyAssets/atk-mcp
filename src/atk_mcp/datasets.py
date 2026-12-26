@@ -33,11 +33,13 @@ def named(text: str, name: str) -> str:
 
 
 def prompt_holds(prompt: str, trigger: str | None, name: str) -> bool:
-    """Whether the trainer samples this prompt with the trigger in it."""
+    """Whether the trainer samples this prompt with the trigger in its positive text."""
     if not trigger:
         return False
-    prompt = named(prompt, name)
-    return "[trigger]" in prompt or named(trigger, name) in prompt
+    trigger = named(trigger, name)
+    text = named(prompt, name).replace("[trigger]", trigger)
+    # Then it cuts off the options, such as --n with a negative prompt (GenerateImageConfig).
+    return trigger.strip() in text.split("--")[0]
 
 
 def caption_holds(caption: str, trigger: str) -> bool:

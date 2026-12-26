@@ -2,6 +2,13 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow semantic versioning; before 1.0 a minor version may change tool inputs. Version 0.1.0 is pinned to a commit in the README; it has no tag and no package on a public index.
 
+## [0.2.0] - 2026-12-25
+
+### Added
+
+- `score_samples`: likeness scores for a job's samples against its training pictures, with bleed, separation and the leading steps. It is optional: a helper runs KikoTools' own scoring code with another Python, on the CPU. ATK MCP installs no face packages and downloads no models.
+- The settings `ATK_SCORE_PYTHON`, `ATK_SCORE_SOURCE` and `ATK_SCORE_MODELS`, and a line for them in `doctor` that never fails.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

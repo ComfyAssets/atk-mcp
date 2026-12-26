@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from aitk_fake import touch
 
 from atk_mcp import cli, doctor
 
@@ -68,6 +69,7 @@ def test_a_healthy_setup_passes_and_nothing_is_written(home, capsys, fake):
         "toolkit": "ok",
         "token": "ok",
         "folders": "ok",
+        "scoring": "skip",
     }
     assert rows["grants"]["detail"] == "Nothing is allowed. You can look and plan."
     assert fake.calls == [("GET", "/api/auth"), ("GET", "/api/settings")]
@@ -238,5 +240,23 @@ def test_the_text_report_says_what_to_do(home, capsys, monkeypatch):
     ):
         assert cli.main(args) == 3
         out = capsys.readouterr().out
-        assert out.startswith("atk-mcp 0.1.0\n") and "FAIL  toolkit: " in out
+        assert out.startswith("atk-mcp 0.2.0\n") and "FAIL  toolkit: " in out
         assert "Not ready (exit code 3)." in out
+
+
+def test_the_scoring_line_is_optional_and_never_fails(home, capsys, fake):
+    source, models = home / "private-source", home / "private-models"
+    touch(source / "kikotools/tools/likeness_score", "logic.py")
+    touch(models, "det_10g.onnx")
+    values = {"PYTHON": sys.executable, "SOURCE": source, "MODELS": models}
+    values = {f"ATK_SCORE_{name}": value for name, value in values.items()}
+    settings(home, **values)
+    code, rows = check(capsys, fake.transport)
+    assert code == 0 and rows["scoring"]["status"] == "warn"
+    assert "ATK_SCORE_MODELS" in rows["scoring"]["detail"]
+    assert "private" not in json.dumps(rows)
+    touch(models, "adaface_vit_base_webface4m.safetensors")
+    for name in values:
+        del os.environ[name]
+    code, rows = check(capsys, fake.transport)
+    assert code == 0 and rows["scoring"]["status"] == "ok"

@@ -102,6 +102,7 @@ All except Claude Code replace an existing entry named `atk` without asking. The
 - “Show the samples of this job at the start, in the middle and at the end.”
 - “Plan a new training for my new dataset with the recipe of my last job. Do not run it.”
 - “Did this training run into errors?”
+- “Score the samples of my last training against its training pictures, and show me the best steps.” (needs an [optional set-up](docs/install.md#likeness-scores-optional))
 - “How many steps would I lose if I stopped this job now?”
 
 ## Allow it to do more
@@ -122,7 +123,7 @@ For example, `ATK_ENABLE=train_create,train_start`. Every action still starts as
 ## Good to know
 
 - **Pictures and text can leave your computer.** What a tool returns goes to your AI client, and usually to the company that runs its model. `view_samples` returns pictures. Prompts and trigger words come only when they are asked for.
-- **You judge the samples by eye.** This version does not score them.
+- **You judge the samples by eye.** `score_samples` can add likeness scores after an optional set-up. A score is a hint, not a verdict.
 - **It never deletes anything in AI Toolkit** and never changes its settings. AI Toolkit itself deletes old checkpoints while it trains; [the reference explains it](docs/reference.md#old-checkpoints).
 
 ## Update or remove
