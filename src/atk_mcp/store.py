@@ -19,6 +19,8 @@ DEFAULT_FOLDER = "~/.local/state/atk-mcp"
 WORKER = "worker"  # the lock of work that needs the GPU or makes a job
 LOCK = re.compile(r"worker|job-[a-f0-9]{24}")
 UNAVAILABLE = "The local records cannot be used. Check ATK_STATE and its permissions."
+INTERRUPTED = "The worker was interrupted."
+CHECK = "Check AI Toolkit before planning again."
 # CASE keeps json_extract from ever seeing invalid JSON.
 ACTIVE = """id >= 'exp-' AND id < 'exp.'
     AND CASE WHEN json_valid(body) THEN json_extract(body, '$.state') END
@@ -51,6 +53,20 @@ def state_folder() -> Path:
         # The client chooses the working directory, so the records would move with it.
         raise Problem("ATK_STATE must be an absolute path.")
     return folder
+
+
+def interrupted(body: dict) -> str:
+    """What a record without a living worker still tells. Each request is noted before it goes."""
+    plan, requests = body.get("plan"), body.get("requests")
+    if isinstance(plan, dict) and plan.get("operation") == "stop":
+        if requests == [{"request": "save_now", "outcome": "confirmed"}]:
+            return f"{INTERRUPTED} The save was requested, and the stop was not sent. {CHECK}"
+        if requests == [{"request": "save_now", "outcome": "sent"}]:
+            return (
+                f"{INTERRUPTED} It is unknown whether the save request arrived, and the stop was"
+                f" not sent. {CHECK}"
+            )
+    return f"{INTERRUPTED} {CHECK}"
 
 
 class Store:
@@ -172,12 +188,16 @@ class Store:
         try:
             with self.lock(name), self._open() as db:
                 # Still active, now that nobody can hold the lock: its worker is gone.
-                db.executemany(
-                    "UPDATE records SET body = json_set(body, '$.state', 'unknown',"
-                    " '$.detail', 'The worker was interrupted. Check AI Toolkit before"
-                    f" planning again.') WHERE id = ? AND {ACTIVE}",
-                    [(key,) for key in keys],
-                )
+                for key in keys:
+                    row = db.execute(
+                        f"SELECT body FROM records WHERE id = ? AND {ACTIVE}", (key,)
+                    ).fetchone()
+                    if row:
+                        db.execute(
+                            "UPDATE records SET body = json_set(body, '$.state', 'unknown',"
+                            " '$.detail', ?) WHERE id = ?",
+                            (interrupted(json.loads(row[0])), key),
+                        )
         except Timeout:
             pass
         except OSError:

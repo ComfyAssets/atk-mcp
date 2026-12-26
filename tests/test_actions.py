@@ -4,6 +4,7 @@ import json
 import os
 
 import pytest
+from conftest import UNCERTAIN
 
 from atk_mcp.client import Problem
 
@@ -99,6 +100,39 @@ def test_a_job_that_joins_the_queue_in_between_keeps_it_from_running(lab, grant)
     assert lab.fake.acts == START[:1]
 
 
+def in_between(lab, change):
+    """Do this after the first start request, before the job is read back."""
+    lab.fake.on_act = lambda path: path.endswith("j1/start") and change()
+
+
+def test_an_ended_job_that_still_lives_keeps_the_queue_from_running(lab, grant):
+    grant("train_start")
+    plan = lab.plan_action("start")
+    in_between(
+        lab, lambda: lab.job("j2", name="theirs", status="stopped", pid=os.getpid())
+    )
+    done = lab.run(plan)
+    assert done["state"] == "partial" and "theirs" in done["detail"]
+    assert lab.fake.acts == START[:1]
+
+
+@pytest.mark.parametrize("change", ["gpu", "config", "checkpoint"])
+def test_a_job_changed_between_the_requests_does_not_run_the_queue(lab, grant, change):
+    grant("train_start")
+    plan = lab.plan_action("start")
+    newer = lab.training / "mabel" / "mabel_000000900.safetensors"
+    changes = {
+        "gpu": lambda: lab.set("j1", gpu_ids="1"),
+        "config": lambda: lab.edit_config("j1", "train.steps", 9000),
+        "checkpoint": lambda: newer.write_bytes(b"x"),
+    }
+    in_between(lab, changes[change])
+    done = lab.run(plan)
+    assert done["state"] == "partial" and "changed" in done["detail"]
+    assert "queue was not started" in done["detail"]
+    assert lab.fake.acts == START[:1]
+
+
 def test_a_start_says_that_it_continues(lab):  # the newest step file is 750
     got = lab.workbench.plan_job_action(lab.done_job, "start")
     assert got["mode"] == "resume" and got["from_step"] == 750
@@ -140,6 +174,37 @@ def test_an_uncertain_folder_gives_no_mode(lab):
     lab.misplace("j1", {"training_folder": "output"}, None)
     got = lab.workbench.plan_job_action(lab.done_job, "start")
     assert got["mode"] is got["from_step"] is None and got["warnings"]
+
+
+@pytest.mark.parametrize("process, name", UNCERTAIN)
+def test_a_start_from_an_uncertain_folder_is_not_run(lab, grant, process, name):
+    """A new checkpoint there would go unnoticed, so the plan cannot be checked."""
+    grant("train_start")
+    lab.misplace("j1", process, name)
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert any("not be run" in w for w in got["warnings"])
+    with pytest.raises(Problem, match="unknown which step"):
+        lab.workbench.run_experiment(got["plan_id"])
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("removed", [0, 1])
+def test_both_halves_of_a_split_checkpoint_belong_to_the_plan(lab, grant, removed):
+    """Wan 2.2 writes two files per save and loads both. One of them is the older one."""
+    grant("train_start")
+    folder = lab.training / "mabel"
+    for path in folder.glob("*.safetensors"):
+        path.unlink()
+    halves = [
+        folder / f"mabel_000000750_{n}_noise.safetensors" for n in ("high", "low")
+    ]
+    for path in halves:
+        path.write_bytes(b"x")
+    plan = lab.plan_action("start")
+    halves[removed].unlink()
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
 
 
 def test_a_gpu_in_use_is_a_warning_only(lab, grant):
@@ -328,6 +393,30 @@ def test_no_save_means_no_stop(lab, grant):
     assert lab.fake.acts == ["/api/jobs/j1/save_now"]
 
 
+@pytest.mark.parametrize("old", [True, False])
+@pytest.mark.parametrize("action", ["stop", "save_now"])
+def test_weights_without_their_optimizer_are_no_save(lab, grant, action, old):
+    """The trainer catches a failed optimizer write and trains on."""
+    grant("train_stop", "train_save")
+    lab.running("j1", step=612, last_save=500, saves_optimizer=False)
+    if not old:
+        (lab.training / "mabel" / "optimizer.pt").unlink()
+    done = lab.run(lab.plan_action(action))
+    assert (lab.training / "mabel" / "mabel_000000612.safetensors").exists()
+    assert done["state"] == "partial" and "optimizer" in done["detail"]
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+
+
+def test_an_empty_optimizer_is_no_save(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500, saves_optimizer=False)
+    plan = lab.plan_action("stop")
+    optimizer = lab.training / "mabel" / "optimizer.pt"
+    lab.fake.on_act = lambda path: optimizer.write_bytes(b"")
+    assert lab.run(plan)["state"] == "partial"
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+
+
 def test_a_job_that_ends_while_it_should_save_is_not_stopped(lab, grant):
     grant("train_stop")
     lab.running("j1", step=612, last_save=500, saves=False)
@@ -493,19 +582,51 @@ def test_a_config_for_another_training_folder_is_refused(lab, grant):
 # -- the moment between the check and the request
 
 
-@pytest.mark.parametrize("change", [{"status": "completed"}, {"pid": 1}])
-def test_the_worker_looks_again_before_it_acts(lab, grant, change):
-    grant("train_stop")
-    lab.running("j1", step=612, last_save=500)
-    plan, check = lab.plan_action("stop", save_first=False), lab.workbench.check_plan
+def after_the_check(lab, change):
+    """Do this between the check of a plan and the worker's first request."""
+    check = lab.workbench.check_plan
 
     def checked(body):
         found = check(body)
-        lab.set("j1", **change)
+        change()
         return found
 
     lab.workbench.check_plan = checked
+
+
+@pytest.mark.parametrize(
+    "change", [{"status": "completed"}, {"pid": 1}, {"info": "Saving model"}]
+)
+def test_the_worker_looks_again_before_it_acts(lab, grant, change):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop", save_first=False)
+    after_the_check(lab, lambda: lab.set("j1", **change))
     assert lab.run(plan)["state"] == "failed"
+    assert lab.fake.acts == []
+
+
+def test_the_worker_looks_for_the_output_folder_again(lab, grant):
+    grant("train_create")
+    plan = lab.plan_new(from_job=lab.done_job)["plan_id"]
+    after_the_check(lab, (lab.training / "fresh").mkdir)
+    done = lab.run(plan)
+    assert done["state"] == "failed" and "already exists" in done["detail"]
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("what", ["neighbor", "target"])
+def test_the_worker_looks_at_the_start_again(lab, grant, what):
+    grant("train_start")
+    plan = lab.plan_action("start")
+    changes = {
+        "neighbor": lambda: lab.job("j2", name="theirs", status="queued"),
+        "target": lambda: lab.edit_config("j1", "train.steps", 9000),
+    }
+    after_the_check(lab, changes[what])
+    done = lab.run(plan)
+    said = {"neighbor": "theirs", "target": "changed"}[what]
+    assert done["state"] == "failed" and said in done["detail"]
     assert lab.fake.acts == []
 
 

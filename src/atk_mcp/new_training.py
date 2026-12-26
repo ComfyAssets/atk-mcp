@@ -60,6 +60,15 @@ def refuse_placeholders(config: dict) -> None:
         )
 
 
+def refuse_leftover(training: Path, name: str) -> None:
+    try:
+        leftover = outputs.folder(training, name).exists()
+    except OSError:
+        raise Problem(outputs.UNREADABLE) from None
+    if leftover:
+        raise Problem(CONTINUES)
+
+
 def counted(process: dict, part: str, name: str) -> int:
     value = section(process, part).get(name)
     if type(value) is not int or value < 1:
@@ -216,12 +225,7 @@ class NewTraining:
         Make it again from the plan's own body right before the job is created, and compare.
         """
         training = self.client.settings()["training"]
-        try:
-            leftover = outputs.folder(training, name).exists()
-        except OSError:
-            raise Problem(outputs.UNREADABLE) from None
-        if leftover:
-            raise Problem(CONTINUES)
+        refuse_leftover(training, name)
         process = config["config"]["process"][0]
         extension = process["datasets"][0].get("caption_ext") or "txt"
         folder = self._dataset_folder(dataset)

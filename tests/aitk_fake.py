@@ -75,6 +75,7 @@ class Trainer:
     process: subprocess.Popen
     saves: bool = True
     samples: bool = True
+    saves_optimizer: bool = True  # the trainer goes on when that write fails
     lingers: bool = False  # a stop does not end it
     writing: Iterator | None = None  # a save that is being written
 
@@ -181,12 +182,12 @@ class Fake:
                     trainer.writing = None
             elif job["save_now"] and trainer.saves:
                 job["save_now"] = False
-                trainer.writing = self.write_save(job)
+                trainer.writing = self.write_save(job, trainer.saves_optimizer)
                 next(trainer.writing)
             elif job["sample_now"] and trainer.samples:
                 job["sample_now"] = False
 
-    def write_save(self, job) -> Iterator[str]:
+    def write_save(self, job, optimizer: bool) -> Iterator[str]:
         """BaseSDTrainProcess.save in slow motion: the weights first, then the optimizer."""
         folder = Path(self.settings["TRAINING_FOLDER"]) / job["name"]
         weights = folder / f"{job['name']}_{job['step']:09}.safetensors"
@@ -197,9 +198,10 @@ class Fake:
         yield "weights done"
         yield "nothing to see"
         yield "still nothing"
-        (folder / "optimizer.pt").write_bytes(b"half")
-        yield "optimizer begun"
-        (folder / "optimizer.pt").write_bytes(b"all of it")
+        if optimizer:
+            (folder / "optimizer.pt").write_bytes(b"half")
+            yield "optimizer begun"
+            (folder / "optimizer.pt").write_bytes(b"all of it")
         job["info"] = "Training"
 
     # The server

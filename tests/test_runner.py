@@ -218,6 +218,27 @@ def test_reading_an_experiment_notices_a_dead_worker(lab):
     assert lab.workbench.get_experiment(key)["state"] == "unknown"
 
 
+@pytest.mark.parametrize(
+    "outcome, said",
+    [("confirmed", "The save was requested"), ("sent", "whether the save request")],
+)
+def test_a_stop_interrupted_in_its_save_says_what_is_known(lab, outcome, said):
+    key, store = f"exp-{1:032x}", lab.workbench.store
+    record = {
+        "state": "running",
+        "lock": lab.done_job,
+        "plan": {"operation": "stop", "save_first": True},
+        "requests": [{"request": "save_now", "outcome": outcome}],
+    }
+    store.put(key, record)
+    got = lab.workbench.get_experiment(key)
+    assert got["state"] == "unknown"
+    assert said in got["detail"] and "stop was not sent" in got["detail"]
+    record["requests"].append({"request": "stop", "outcome": "sent"})
+    store.put(key, record)
+    assert "not sent" not in lab.workbench.get_experiment(key)["detail"]
+
+
 # -- what a record shows
 
 

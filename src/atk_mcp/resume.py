@@ -24,7 +24,7 @@ UNREADABLE_FINAL = (
 class Resume:
     mode: str | None  # first, resume, or None when that cannot be known
     step: int | None
-    newest: tuple | None  # the name, size and time of the file, to notice a change
+    files: tuple  # the marks of all files of that checkpoint, to notice a change
     warnings: tuple[str, ...] = ()
 
 
@@ -68,14 +68,14 @@ def resume_of(row: dict, training: Path) -> Resume:
     """What the trainer finds when this job starts now (get_latest_save_path)."""
     folder = outputs.folder(training, row.get("name"))
     if not writes_to(row, folder):
-        return Resume(None, None, None, (UNCERTAIN,))
+        return Resume(None, None, (), (UNCERTAIN,))
     fixed = number(section(process_of(row), "train").get("start_step"))
     found = sorted(
         outputs.checkpoints(folder, row["name"]),
         key=lambda c: (created(c.path), c.final, c.step or 0),
     )
     if not found:
-        return Resume("first", fixed or 0, None)
+        return Resume("first", fixed or 0, ())
     newest, warnings = found[-1], ()
     step = newest.step
     if newest.final:
@@ -85,4 +85,8 @@ def resume_of(row: dict, training: Path) -> Resume:
             step = next((c.step for c in reversed(found) if not c.final), None)
     if fixed is not None:
         step, warnings = fixed, ()
-    return Resume("resume", step, mark(newest.path), warnings)
+    # A two-stage model has two files per save, and the trainer loads both.
+    files = sorted(
+        c.path for c in found if (c.step, c.final) == (newest.step, newest.final)
+    )
+    return Resume("resume", step, tuple(mark(p) for p in files), warnings)
