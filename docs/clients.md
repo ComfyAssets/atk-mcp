@@ -29,7 +29,7 @@ ATK MCP is a program that your AI client starts on your own computer. These clie
 There are two locks, and you should use both:
 
 1. **`ATK_ENABLE` in the settings file.** It is empty at first, so nothing can run, whatever the client allows. It counts for every request from every client that uses this file.
-2. **Your client's own question.** Let it ask you before each `run_experiment`. That is the only tool that changes something in AI Toolkit. Each section below shows how.
+2. **Your client's own question.** Let it ask you before each `run_experiment`. That is the only tool that changes something in AI Toolkit or in caption files. Each section below shows how.
 
 Never use an option that skips all questions. Read the plan before you say yes: the client's question shows only the plan's ID, not what it does.
 

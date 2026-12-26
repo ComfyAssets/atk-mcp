@@ -2,7 +2,9 @@
 
 import os
 
-NAMES = frozenset({"train_create", "train_start", "train_save", "train_stop"})
+NAMES = frozenset(
+    {"train_create", "train_start", "train_save", "train_stop", "captions"}
+)
 # The grant that each operation of a plan needs.
 GRANTS = {
     "create": "train_create",
@@ -10,6 +12,8 @@ GRANTS = {
     "save_now": "train_save",
     "sample_now": "train_save",
     "stop": "train_stop",  # also when it saves first
+    "edit_captions": "captions",
+    "restore_captions": "captions",
 }
 
 

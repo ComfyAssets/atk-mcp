@@ -2,6 +2,15 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow semantic versioning; before 1.0 a minor version may change tool inputs. Version 0.1.0 is pinned to a commit in the README; it has no tag and no package on a public index.
 
+## [0.4.0] - 2026-12-25
+
+### Added
+
+- `check_captions`: counts what the captions of a dataset say, as AI Toolkit's trainer reads them: missing and broken files, where the trigger is, identical captions and length. The text and the most common words come only when asked for.
+- `plan_caption_edit`: plans a change of captions: replace, add, remove a term, or set new texts. It guards the trigger and is refused while a job uses the dataset. Running it copies all captions first, writes each file in one step and checks all of them at the end.
+- `plan_caption_restore`: plans to undo a caption run, byte for byte. Later edits are not replaced unless `force` is given.
+- The grant `captions` in `ATK_ENABLE`, off by default. `run_experiment` needs it for both plans.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

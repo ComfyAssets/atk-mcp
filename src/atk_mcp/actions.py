@@ -1,4 +1,4 @@
-"""plan_job_action, and what each kind of plan does in AI Toolkit.
+"""plan_job_action, and what each kind of plan does in AI Toolkit. Captions are in caption_edit.
 
 For each operation there is a check, right before the run and without any request that acts, and
 an act, in the worker. A check raises a Problem when the plan is void, and gives the reasons when
@@ -18,7 +18,7 @@ from .recipe import number, planned_steps, process_of, section
 from .resume import UNCERTAIN, Resume, mark, resume_of
 from .run_record import Run
 from .status import gpus_of
-from .store import digest
+from .store import CAPTION_OPERATIONS, digest
 from .training_log import log_end, optimizer_saved, read_since
 
 Action = Literal["start", "save_now", "sample_now", "stop"]
@@ -193,6 +193,8 @@ class JobActions:
             return [], []
         if operation == "start":
             return self._gpu_warnings(body), self._look_at_start(body)
+        if operation in CAPTION_OPERATIONS:
+            return [], self._look_at_captions(body)
         return [], self._look_at_running(body)[1]
 
     def _look_at_running(self, body: dict) -> tuple[dict, list[str]]:
@@ -275,6 +277,8 @@ class JobActions:
             return self._do_create(run, body)
         if operation == "start":
             return self._do_start(run, body)
+        if operation in CAPTION_OPERATIONS:
+            return self._do_captions(run, body)
         row, reasons = self._look_at_running(body)
         if reasons:
             raise Problem(f"Nothing was sent. {' '.join(reasons)}")

@@ -499,6 +499,8 @@ def test_caption_problems_are_counted(lab):
     assert [w.split(" ", 1)[0] for w in got["warnings"]] == ["1", "1"]
     assert "without a caption" in got["warnings"][0]
     assert "without the trigger" in got["warnings"][1]
+    assert "regularisation" in got["warnings"][1]
+    assert "dropout" in got["warnings"][1]
 
 
 def test_without_a_prompt_that_shows_bleed_the_plan_warns(lab):

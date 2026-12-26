@@ -10,6 +10,10 @@ from .store import Store
 UNEXPECTED = "Unexpected response or local error. Check AI Toolkit's web UI."
 
 
+class Partly(Problem):
+    """An action was done in part. What came of it is known."""
+
+
 class Run:
     """Stored before a request and after it, so that a crash in between never reads as unsent."""
 
@@ -43,6 +47,9 @@ class Run:
         except Uncertain:
             entry["outcome"] = "unknown"
             raise
+        except Partly:
+            entry["outcome"] = "partial"
+            raise
         except Problem:
             entry["outcome"] = "refused"
             raise
@@ -70,4 +77,4 @@ class Run:
         outcomes = {r["outcome"] for r in self.record["requests"]}
         if outcomes & {"sent", "unknown"}:
             return "unknown"
-        return "partial" if "confirmed" in outcomes else "failed"
+        return "partial" if outcomes & {"confirmed", "partial"} else "failed"

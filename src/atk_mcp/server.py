@@ -41,7 +41,8 @@ class Kind:
 # Changes nothing of the user's. It may keep local bookkeeping in ATK_STATE: handles and plans.
 READ = Kind("read", read_only=True)
 
-# Changes AI Toolkit's jobs. A stop can lose steps. The same plan never acts twice.
+# Changes AI Toolkit's jobs or a dataset's captions. A stop can lose steps. The same plan never
+# acts twice.
 ACT = Kind("act", read_only=False, destructive=True, idempotent=True)
 
 # Every tool, in the order clients see, with what it may change. There is no default: a new tool
@@ -56,8 +57,11 @@ TOOLS: dict[str, Kind] = {
     "compare_jobs": READ,
     "list_models": READ,
     "list_datasets": READ,
+    "check_captions": READ,
     "plan_new_training": READ,
     "plan_job_action": READ,
+    "plan_caption_edit": READ,
+    "plan_caption_restore": READ,
     "run_experiment": ACT,
     "get_experiment": READ,
     "list_experiments": READ,

@@ -201,7 +201,8 @@ def warnings(process: dict, counts: dict, with_trigger: list[bool]) -> list[str]
     ):
         found.append(
             f"{missing} of {counts['with_caption']} captions are without the trigger. AI Toolkit"
-            " puts it in front of them while it trains."
+            " puts it in front of them while it trains, but not in a regularisation dataset."
+            " Caption dropout can leave out any caption at some steps."
         )
     if trigger and all(with_trigger):
         found.append(

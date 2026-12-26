@@ -17,7 +17,7 @@ When an argument is wrong, the message names it, such as `limit: Input should be
 
 ## Permissions
 
-Nothing may run until you add its name to `ATK_ENABLE` in the [settings file](install.md#settings). There are four:
+Nothing may run until you add its name to `ATK_ENABLE` in the [settings file](install.md#settings). There are five:
 
 | Name | Plans that it lets run |
 |---|---|
@@ -25,12 +25,13 @@ Nothing may run until you add its name to `ATK_ENABLE` in the [settings file](in
 | `train_start` | Start a job, or continue one |
 | `train_save` | Save a checkpoint now, or make samples now |
 | `train_stop` | Stop a running job. This includes the save before the stop |
+| `captions` | Change the caption files of a dataset, or restore them |
 
 Planning needs no permission. A plan says which one it needs (`needs_grant`) and whether you gave it (`granted`).
 
 ## All tools
 
-Thirteen tools change nothing in AI Toolkit. Only `run_experiment` does. All tools keep short records on your own computer, such as the codes above.
+Only `run_experiment` changes something in AI Toolkit or in a dataset. All other tools change nothing there. All tools keep short records on your own computer, such as the codes above.
 
 | Tool | What it returns | What it does not return |
 |---|---|---|
@@ -43,8 +44,11 @@ Thirteen tools change nothing in AI Toolkit. Only `run_experiment` does. All too
 | `compare_jobs` | Whether the samples of one job are better than those of another, on matched prompts, and which settings differ | Pictures, prompt text, triggers, names, paths, or a cause |
 | `list_models` | The models of AI Toolkit's form for a new job, and which of them a plan can use | Whether a model is already downloaded |
 | `list_datasets` | Names of the datasets and the number of pictures | Pictures, captions, folders |
+| `check_captions` | Counts of what a dataset's captions say: missing and broken ones, the trigger, identical captions, length | Caption text and common words, unless `include_text` is set. File names |
 | `plan_new_training` | A plan for a new training: what it starts from, the dataset's name, settings, counts of pictures and captions, the expected files and their steps, and warnings | The text of prompts and captions, and folders. Of free text it gives the length |
 | `plan_job_action` | A plan to start, save, sample or stop a job, with warnings and what is in the way | Prompts, folders |
+| `plan_caption_edit` | A plan to change captions: how many, with each picture's code and hashes before and after | Caption text, unless `include_text` is set. File names |
+| `plan_caption_restore` | A plan to undo a caption edit | The same |
 | `run_experiment` | The record of the run that it started, or `busy` | Settings and prompts of the plan |
 | `get_experiment` | The record of a run: its state, the requests that were sent, and the result | Settings and prompts of the plan |
 | `list_experiments` | The plans that were run here, newest first | What somebody did in AI Toolkit's own web UI |
@@ -208,9 +212,91 @@ With `save_first=false` the plan estimates how many steps are lost (`steps_lost`
 
 While a save or sample request waits, a stop of the **same** job is `busy`, for up to 10 minutes. If it is urgent, stop the job in the web UI.
 
+## Captions
+
+A **caption** is the text file beside a picture, with the same name: `a.txt` for `a.jpg`. AI Toolkit's trainer reads it as the description of the picture.
+
+### Check them
+
+`check_captions` takes a dataset, and the trigger if you want it counted. It reads the files as the trainer does, also in sub-folders. Every picture is in exactly one of these counts:
+
+| Field | Meaning |
+|---|---|
+| `with_text` | The caption has text |
+| `without_caption`, `empty` | No file, or a file without text. The trainer uses the job's default caption if it has one, and puts the trigger in front, but not in a regularisation dataset |
+| `not_utf8` | **The training stops with an error** when it reads such a file |
+| `too_large` | Over 64 KiB. ATK MCP does not read it |
+| `links` | The caption is a link. ATK MCP does not follow it; the trainer does |
+| `unreadable` | Not a plain file, or no permission |
+
+`trigger` counts the captions with text:
+
+- `with`: the trigger is there as a whole word, with the same upper and lower case. The placeholders `[trigger]` and `[name]` count too, because the trainer replaces them. Of these, `first` and `elsewhere` say where it is, and `more_than_once` counts repeats.
+- `only_inside_another_word`: for example `mabel` in `mabels`. The trainer takes that for the trigger and does not add it.
+- `without`: the trigger is not there. The trainer then puts it in front, if the job has a trigger, but not in a regularisation dataset.
+
+With caption dropout, the trainer leaves out any caption at some steps, whatever it says.
+
+`identical` counts pictures with the same text as another one. `words` is the length of the captions. `shared_caption` counts pictures that share one file: `a.jpg` and `a.png` both use `a.txt`.
+
+With `include_text` you also get a list of up to 500 pictures, those without text first. Each has its `img-…` code, its `status` (`text`, `missing`, `empty`, `not_utf8`, `too_large`, `link` or `unreadable`) and its caption, or `null`. `captions_left_out` counts the rest. You also get `common_terms`: up to 20 words or two-word phrases that are in the most captions, in at least two, without the trigger and small words such as “the”. **This is where captions decide what a LoRA learns.** What you name in nearly every caption can get tied to those words instead of the trigger. What you never name can get tied to the trigger.
+
+If your job uses another caption extension than `txt`, give it in `caption_ext`. Only pictures are looked at, not videos or sound.
+
+### Change them
+
+`plan_caption_edit` has four operations:
+
+| `operation` | Give | What it does |
+|---|---|---|
+| `replace` | `find`, `replace_with` | Replaces a word or phrase. Whole words only, upper and lower case as given |
+| `add` | `text`, `position` | Adds text at the `start`, `after_trigger` or at the `end`. A caption that has the text already stays. `after_trigger` needs `trigger`, and leaves captions without it alone |
+| `remove_term` | `term` | Takes a word or phrase out, with the comma or space that it would leave |
+| `set` | `images`, `texts` | Gives up to 20 pictures a new caption, also one that had none |
+
+`images` limits the first three to chosen pictures. They never make a caption for a picture that has none.
+
+The plan shows how many captions change. For up to 200 of them it shows the `img-…` code and the start of the SHA-256 before and after; `images_left_out` counts the rest. **Ask for `include_text` to read the changes before you say yes.** `backup` says how large the backup will be.
+
+- **The trigger is guarded.** An edit that takes it out of a caption is refused, unless you set `allow_trigger_removal`. The guard knows the trigger that you give, the triggers of all jobs that have this dataset, and the placeholders. If it knows no trigger, the plan warns you.
+- **A job that uses the dataset blocks the edit** while it waits, runs or is stopping: the trainer reads captions also in the middle of a training. This includes AI Toolkit's own caption jobs, a job that is stopped while its process still exists, and a job whose pictures cannot be known: its config cannot be read, or it names a list of files or a folder that is not found here. ATK MCP does not open such a list.
+- **Any change voids the plan.** If a picture or a caption of the dataset was added, removed or changed since the plan, `run_experiment` refuses.
+- A caption that is a link, over 64 KiB or not UTF-8 is never changed. An edit that includes one is refused; choose other pictures with `images`.
+- Files are written as UTF-8 without a byte-order mark. A line break at the end stays if there was one, and none is added.
+- Only datasets directly in AI Toolkit's datasets folder can be changed, never a link.
+
+**Caches.** AI Toolkit keeps caches in the dataset folder, and ATK MCP does not touch them. The cache of text embeddings is named by the text of the caption. A changed caption therefore gets a new entry in the next training, and the old one stays unused on your disk. The cache of pictures does not depend on captions. If a picture has a boxes file (`a.boxes.txt`), the plan warns you: the file counts the words of the caption and may no longer fit.
+
+**How it is written.** First all captions of the dataset are copied, not only the ones that change. Links, broken and too large files are not copied, and not changed either. Then each file is written beside the old one and takes its place in one step. ATK MCP reads all captions again at the end:
+
+- `complete`: every planned caption is as planned, and no other one changed.
+- `partial`: it stopped at a caption that somebody changed or that could not be written, or another caption changed meanwhile. `done` and `remaining` list the pictures. Nothing is tried again.
+- `failed`: no caption was written by this plan.
+- `unknown`: the server ended during the run, or the disk did not confirm a write. `get_experiment` compares the files at that moment: `as_planned` and `not_as_planned` list the pictures.
+
+`written` counts the captions that the run wrote, in the order of the plan. `uncertain` is 1 when it is not known whether the next one was written.
+
+Do not start a training in the web UI while a caption plan runs. ATK MCP looks for such a job right before the first write, and not after it.
+
+### Undo
+
+`plan_caption_restore` takes the `exp-…` code of a caption run, also one that ended as `partial` or `unknown`. It puts back every caption that the run wrote, byte for byte. A picture that had no caption loses its new one. All other captions stay as they are, also those that the run had planned and not reached. A run that wrote nothing cannot be undone. `images` limits it to chosen pictures.
+
+The restore is refused, and names the pictures, when it could take something that is not from that run:
+
+| Field | Meaning |
+|---|---|
+| `edited_since` | The caption was edited again after the run |
+| `uncertain` | The run was interrupted, and nobody knows whether it or somebody else wrote this caption |
+| `pictures_changed` | Other pictures use the caption file now, for example a new `a.png` beside or instead of `a.jpg` |
+
+With `force` the plan lists these pictures, and running it replaces the captions that they have now. It is also refused without `force` when the folder has the same number (inode) as at the run and its disk has another one. That can be the same folder after a restart, or a copy on another disk. With `force` the plan warns that the folder could not be proven to be the same. A restore is always refused when the folder's number is another one, or when the backup does not fit the plan of the run. Each restore makes its own backup first, so you can undo it in the same way.
+
+Backups are in `ATK_STATE`, in the folder `backups` of this AI Toolkit's records, which only you can read. **They are never removed.** They hold your captions, so delete old ones yourself when you no longer need them.
+
 ## Running a plan
 
-`run_experiment` first looks whether everything is still as planned. If the job, the files to continue from (the checkpoint and `optimizer.pt`) or the dataset's numbers changed, it refuses, and you need a new plan. Then it works in the background; ask `get_experiment` for the result.
+`run_experiment` first looks whether everything is still as planned. If the job, the files to continue from (the checkpoint and `optimizer.pt`), the dataset's numbers or, for a caption plan, any of its files changed, it refuses, and you need a new plan. Then it works in the background; ask `get_experiment` for the result.
 
 | State | Meaning | What to do |
 |---|---|---|
@@ -224,7 +310,7 @@ While a save or sample request waits, a stop of the **same** job is `busy`, for 
 **Each request is sent at most once.** Running the same plan again only shows its record. After `unknown` nothing is sent a second time.
 
 - `busy` comes only from the first look and leaves no record. If something gets in the way after that, right before the request, the state is `failed`.
-- One new training or start runs at a time. Each job has its own turn for save, sample and stop.
+- One new training, start or caption change runs at a time. Each job has its own turn for save, sample and stop.
 - Keep your client open while a run is working. If the server ends in between, the record becomes `unknown`. If that happens while a stop waits for its save, the stop is never sent.
 - In the moment after a job starts again, AI Toolkit can still hold the old process number. A stop planned and run in that moment could reach the wrong program. The stop button of the web UI has the same gap.
 
@@ -236,7 +322,7 @@ While a save or sample request waits, a stop of the **same** job is `busy`, for 
 - The training folder and the datasets folder in AI Toolkit's settings must exist and have absolute paths. See [a new AI Toolkit](install.md#a-new-ai-toolkit).
 - A job's output folder that is a link is not used.
 - An answer from AI Toolkit larger than 32 MiB is refused. For a very long training, `get_job` can then have no loss.
-- Plans and records stay on your computer, in the folder `ATK_STATE`. Plans hold your sample prompts and folder paths. Expired plans are not removed.
+- Plans and records stay on your computer, in the folder `ATK_STATE`. Plans hold your sample prompts, folder paths and the new text of captions, and backups hold your captions. Expired plans are not removed.
 
 ## What it sends to AI Toolkit
 
@@ -245,6 +331,8 @@ AI Toolkit changes things even on some requests that look like reading. So ATK M
 **To look:** `/api/auth`, `/api/gpu`, `/api/queue`, `/api/jobs`, a job's `log` and `loss`, `/api/model_archs`, `/api/datasets/list`, `/api/settings` and `/api/caption/getBatch`. The settings also hold your Hugging Face token. ATK MCP keeps only whether there is one.
 
 **To act, only from an approved plan:** `POST /api/jobs` to add a job, a job's `start`, `save_now`, `sample_now` and `stop`, and `/api/queue/<gpu>/start`.
+
+Captions are not sent to AI Toolkit: ATK MCP writes the files itself.
 
 **Never, whatever you allow:**
 

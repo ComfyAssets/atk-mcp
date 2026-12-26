@@ -40,6 +40,7 @@ Keep names, trigger words, paths and pictures of real people out of this page.
 | Area | Offline | Live |
 |---|---|---|
 | `score_samples` | Yes, with a stand-in for the helper, and the real helper with stand-ins for KikoTools and its packages | Once, on one finished job: see below |
+| `check_captions`, `plan_caption_edit`, `plan_caption_restore` | Yes, with invented captions in temporary folders | Once, on copies of a real dataset: see below |
 | `compare_jobs` | Yes, with a stand-in for the helper | Once, on a finished job and one still running: see below |
 
 ## Live check without a training (2026-12-25)
@@ -143,6 +144,18 @@ Not checked: the numbers against the ComfyUI node on the same pictures, a job wi
 - This run found one fault: the verdict named winners from step 0 of the running job against the last step of the finished one. Fixed, by a synthetic test only.
 
 Not checked yet: two finished jobs, different trigger words, a different seed, jobs with control pictures.
+
+## Caption tools, live (2026-12-25)
+
+On copies of a real dataset of 65 captioned pictures, inside AI Toolkit's datasets folder.
+
+- `check_captions`: 65 pictures, 65 with text, the trigger first in all, no identical captions. The counts matched a separate count of the files.
+- An edit of the folder that a running training used was refused at the plan, and named the job. No file changed.
+- `plan_caption_edit` with `add` after the trigger, on a fresh copy without caches: 65 captions planned, 65 written, each checked. Running the same plan again wrote nothing.
+- `plan_caption_restore`: every caption came back byte for byte, compared by SHA-256.
+- The same edit was then made again, and that copy became the dataset of a further training.
+
+Not checked live: `replace`, `remove_term` and `set`, a restore after a later edit, a crash in the middle, a folder with the trainer's caches, and a training started in the web UI while captions are written.
 
 ## Not tested live
 

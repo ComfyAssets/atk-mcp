@@ -62,7 +62,7 @@ ATK_SCORE_MODELS=
 |---|---|
 | `ATK_URL` | The address of AI Toolkit's web UI. Only this computer is allowed: `127.0.0.1`, `localhost` or `[::1]`, with `http`. The default is `http://127.0.0.1:8675`. |
 | `ATK_TOKEN` | Only needed if you started AI Toolkit with `AI_TOOLKIT_AUTH`. Use the same value. It is not your Hugging Face token. |
-| `ATK_ENABLE` | What ATK MCP may do. Empty means look and plan only. The names are `train_create`, `train_start`, `train_save` and `train_stop`, separated by commas **without spaces**. A name with a space before it is ignored. [What each one allows](reference.md#permissions). |
+| `ATK_ENABLE` | What ATK MCP may do. Empty means look and plan only. The names are `train_create`, `train_start`, `train_save`, `train_stop` and `captions`, separated by commas **without spaces**. A name with a space before it is ignored. [What each one allows](reference.md#permissions). |
 | `ATK_STATE` | The folder for plans and records, as an absolute path. Empty means `~/.local/state/atk-mcp`. |
 | `ATK_SCORE_PYTHON`, `ATK_SCORE_SOURCE`, `ATK_SCORE_MODELS` | Only for `score_samples`: see [likeness scores](#likeness-scores-optional). Empty means that this tool is off. |
 

@@ -104,6 +104,8 @@ All except Claude Code replace an existing entry named `atk` without asking. The
 - “Did this training run into errors?”
 - “Score the samples of my last training against its training pictures, and show me the best steps.” (needs an [optional set-up](docs/install.md#likeness-scores-optional))
 - “Is my last training better than the one before? Compare their samples and tell me what changed.” (needs the same set-up)
+- “Check the captions of my dataset. Is the trigger in all of them, and which words are in nearly every caption?”
+- “Plan to remove ‘red hat’ from the captions, and show me the text before and after.”
 - “How many steps would I lose if I stopped this job now?”
 
 ## Allow it to do more
@@ -116,6 +118,7 @@ Add names to `ATK_ENABLE`, separated by commas and without spaces, and restart y
 | `train_start` | Start a training, or continue one |
 | `train_save` | Ask a running training to save a checkpoint or make samples now |
 | `train_stop` | Stop a running training. By default it saves first |
+| `captions` | Change the caption files of a dataset, or undo such a change. A backup is made first |
 
 For example, `ATK_ENABLE=train_create,train_start`. Every action still starts as a plan, and `run_experiment` runs a plan once. Set your client to [ask before `run_experiment`](docs/clients.md#approval).
 
@@ -123,9 +126,9 @@ For example, `ATK_ENABLE=train_create,train_start`. Every action still starts as
 
 ## Good to know
 
-- **Pictures and text can leave your computer.** What a tool returns goes to your AI client, and usually to the company that runs its model. `view_samples` returns pictures. Prompts and trigger words come only when they are asked for.
+- **Pictures and text can leave your computer.** What a tool returns goes to your AI client, and usually to the company that runs its model. `view_samples` returns pictures. Prompts, captions and trigger words come only when they are asked for.
 - **You judge the samples by eye.** `score_samples` can add likeness scores after an optional set-up. A score is a hint, not a verdict.
-- **It never deletes anything in AI Toolkit** and never changes its settings. AI Toolkit itself deletes old checkpoints while it trains; [the reference explains it](docs/reference.md#old-checkpoints).
+- **It never deletes a job, a checkpoint or a picture** and never changes AI Toolkit's settings. Undoing a caption edit removes only captions that the edit had made. AI Toolkit itself deletes old checkpoints while it trains; [the reference explains it](docs/reference.md#old-checkpoints).
 
 ## Update or remove
 

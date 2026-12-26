@@ -26,6 +26,14 @@ UNCERTAIN = [
     ({}, "other"),
 ]
 
+# The dataset of the caption tests, by picture.
+CAPTIONS = {
+    "a": "zetxil in a red hat",
+    "b": "zetxil, red hat, garden\n",
+    "c": "zetxil on a hill",
+    "d": None,
+}
+
 
 def job_config(name: str, training: Path) -> dict:
     """A finished LoRA training as the UI's form writes it. All of it is invented."""
@@ -248,6 +256,35 @@ class Lab:
             path.with_suffix(".txt").write_text(text, "utf-8")
 
 
+class Faces:
+    """One small dataset, and short ways to plan and run edits on it."""
+
+    def __init__(self, lab):
+        self.lab, self.handle = lab, lab.dataset("faces", CAPTIONS)
+        self.folder = lab.datasets / "faces"
+
+    def plan(self, operation="replace", **args) -> dict:
+        if operation == "replace":
+            args = {"find": "red", "replace_with": "blue"} | args
+        return self.lab.workbench.plan_caption_edit(self.handle, operation, **args)
+
+    def run(self, **args) -> dict:
+        return self.lab.run(self.plan(**args)["plan_id"])
+
+    def text(self, stem: str) -> str:
+        return (self.folder / f"{stem}.txt").read_bytes().decode()
+
+    def files(self) -> dict[str, bytes]:
+        found = [p for p in self.folder.rglob("*") if p.is_file()]
+        return {str(p.relative_to(self.folder)): p.read_bytes() for p in found}
+
+    def use(self, status="running", **config):
+        """A job that has this folder as its dataset."""
+        self.lab.job("j5", "other", status=status)
+        dataset = {"folder_path": str(self.folder)} | config
+        self.lab.configure("j5", datasets=[dataset], trigger_word=None)
+
+
 @pytest.fixture
 def fake(tmp_path):
     return Fake(tmp_path)
@@ -286,3 +323,9 @@ def score_source(tmp_path, monkeypatch) -> Path:
     fake = Path(__file__).with_name("fake_score_helper.py")
     monkeypatch.setattr(scoring, "HELPER", fake)
     return source
+
+
+@pytest.fixture
+def faces(lab, grant):
+    grant("captions")
+    return Faces(lab)

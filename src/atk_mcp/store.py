@@ -24,6 +24,8 @@ UNKNOWN = "Unknown handle. Refresh the listing."
 UNKNOWN_PLAN = "This plan is unknown or expired. Make a new plan."
 INTERRUPTED = "The worker was interrupted."
 CHECK = "Check AI Toolkit before planning again."
+# Plans that write caption files and send AI Toolkit nothing.
+CAPTION_OPERATIONS = frozenset({"edit_captions", "restore_captions"})
 # CASE keeps json_extract from ever seeing invalid JSON.
 ACTIVE = """id >= 'exp-' AND id < 'exp.'
     AND CASE WHEN json_valid(body) THEN json_extract(body, '$.state') END
@@ -61,6 +63,15 @@ def state_folder() -> Path:
 def interrupted(body: dict) -> str:
     """What a record without a living worker still tells. Each request is noted before it goes."""
     plan, requests = body.get("plan"), body.get("requests")
+    if isinstance(plan, dict) and plan.get("operation") in CAPTION_OPERATIONS:
+        if not requests:
+            return (
+                f"{INTERRUPTED} It had not begun to write, so no caption was written."
+            )
+        return (
+            f"{INTERRUPTED} result says which captions are as planned now. The others were not"
+            " written or changed later. plan_caption_restore undoes what was written."
+        )
     if isinstance(plan, dict) and plan.get("operation") == "stop":
         if requests == [{"request": "save_now", "outcome": "confirmed"}]:
             return f"{INTERRUPTED} The save was requested, and the stop was not sent. {CHECK}"
