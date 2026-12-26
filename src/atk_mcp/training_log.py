@@ -24,6 +24,9 @@ SAVING = re.compile(r"Saving at step ([0-9]+)$")
 WRITTEN = re.compile(
     r"(?:Saved checkpoint to|Removing old save:) (?:.*[/\\])?(?P<file>[^/\\]+)$"
 )
+# BaseSDTrainProcess.save writes the optimizer last, and goes on when that fails.
+OPTIMIZER_SAVED = re.compile(r"Saved optimizer to (?:.*[/\\])?optimizer\.pt$")
+OPTIMIZER_LOST = re.compile(r"Could not save optimizer$")
 # With learnable SNR the trainer saves the weights first and then names this file instead.
 SNR_FILE = "learnable_snr.json"
 
@@ -75,6 +78,35 @@ def written_steps(log: Log, name: str) -> set[int]:
                 steps.add(saving)
             saving = None
     return steps
+
+
+def log_end(data: Any) -> int:
+    """How many bytes the log has. The UI cuts a long text, but its offset is the file's size."""
+    return data["offset"] if read_log(data) else 0
+
+
+def read_since(data: Any) -> list[str]:
+    """The lines of an answer to /log?offset=, which holds all that was written after it."""
+    log = read_log(data)
+    if data.get("reset") is not False:
+        # Another log, or none: this is not what followed the offset.
+        raise Problem("AI Toolkit could not continue reading this job's log.")
+    return log.lines if log else []
+
+
+def optimizer_saved(lines: list[str], step: int) -> bool | None:
+    """Whether the save at this step wrote its optimizer. None while the log does not say."""
+    result = saving = None
+    for line in lines:
+        if started := SAVING.search(line):
+            saving = int(started[1])
+            result = None if saving == step else result
+        elif saving == step and result is None:
+            if OPTIMIZER_SAVED.search(line):
+                result = True
+            elif OPTIMIZER_LOST.search(line):
+                result = False
+    return result
 
 
 def loss_trend(data: Any) -> dict | None:

@@ -17,6 +17,7 @@ from .resume import UNCERTAIN, Resume, mark, resume_of
 from .run_record import Run
 from .status import gpus_of
 from .store import digest
+from .training_log import log_end, optimizer_saved, read_since
 
 Action = Literal["start", "save_now", "sample_now", "stop"]
 POLL_SECONDS = 2
@@ -41,7 +42,7 @@ NOTES = {
 
 
 class Ended(Problem):
-    """The run that a plan acts on is over, so waiting has no sense."""
+    """What a plan waits for can no longer come: the run is over, or its save failed."""
 
 
 def gpus_in(gpu_ids: Any) -> set[str]:
@@ -299,6 +300,8 @@ class JobActions:
         folder = outputs.folder(self.client.settings()["training"], row["name"])
         before = self._saves(folder, row["name"])
         old_optimizer = mark(folder / "optimizer.pt")
+        log = f"/api/jobs/{row['id']}/log"
+        end = log_end(self.client.read(log))
         run.send("save_now", lambda: self.client.signal(row["id"], "save_now"))
         last: list = [None]
 
@@ -308,11 +311,21 @@ class JobActions:
             saves = self._saves(folder, row["name"])
             new = [step for file, step in saves.items() if file not in before]
             # The trainer clears save_now, sets its status, and writes the optimizer last.
-            # It trains on when that last write fails.
-            busy = now.get("save_now") or now.get("info") == SAVING
+            if not new or now.get("save_now") or now.get("info") == SAVING:
+                last[0] = None
+                return None
+            # It trains on when that last write fails, and half a file can be left.
+            logged = optimizer_saved(
+                read_since(self.client.read(log, offset=end)), max(new)
+            )
+            if logged is False:
+                raise Ended(
+                    "The trainer saved the weights and could not save its optimizer. Check the"
+                    " free disk space."
+                )
             optimizer = mark(folder / "optimizer.pt")
             written = optimizer != old_optimizer and optimizer[1]
-            seen = (saves, optimizer) if new and written and not busy else None
+            seen = (saves, optimizer) if written and logged else None
             same, last[0] = seen is not None and seen == last[0], seen
             return max(new) if same else None
 
@@ -322,8 +335,8 @@ class JobActions:
             raise Problem(f"{exc}{otherwise}") from None
         if step is None:
             raise Problem(
-                "No complete new checkpoint, weights and optimizer.pt, was seen within 10"
-                f" minutes.{otherwise} The trainer may still save."
+                "No complete new checkpoint, weights and optimizer.pt, was confirmed"
+                f" within 10 minutes.{otherwise} The trainer may still save."
             )
         run.record["result"]["saved_step"] = step
 

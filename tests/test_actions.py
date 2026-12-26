@@ -393,28 +393,85 @@ def test_no_save_means_no_stop(lab, grant):
     assert lab.fake.acts == ["/api/jobs/j1/save_now"]
 
 
-@pytest.mark.parametrize("old", [True, False])
+@pytest.mark.parametrize("optimizer", ["refused", "cut"])
 @pytest.mark.parametrize("action", ["stop", "save_now"])
-def test_weights_without_their_optimizer_are_no_save(lab, grant, action, old):
-    """The trainer catches a failed optimizer write and trains on."""
+def test_a_failed_optimizer_write_is_no_save(lab, grant, action, optimizer):
+    """The trainer logs it and trains on. A cut write leaves a new file that looks finished."""
     grant("train_stop", "train_save")
-    lab.running("j1", step=612, last_save=500, saves_optimizer=False)
-    if not old:
-        (lab.training / "mabel" / "optimizer.pt").unlink()
+    lab.running("j1", step=612, last_save=500, optimizer=optimizer)
     done = lab.run(lab.plan_action(action))
     assert (lab.training / "mabel" / "mabel_000000612.safetensors").exists()
-    assert done["state"] == "partial" and "optimizer" in done["detail"]
+    assert (
+        done["state"] == "partial" and "could not save its optimizer" in done["detail"]
+    )
     assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+    assert lab.now < 60  # the log is clear, so nothing is left to wait for
 
 
-def test_an_empty_optimizer_is_no_save(lab, grant):
+@pytest.mark.parametrize("optimizer", ["claimed", "empty", "silent"])
+def test_the_file_and_the_log_must_both_confirm_the_optimizer(lab, grant, optimizer):
     grant("train_stop")
-    lab.running("j1", step=612, last_save=500, saves_optimizer=False)
+    lab.running("j1", step=612, last_save=500, optimizer=optimizer)
+    done = lab.run(lab.plan_action("stop"))
+    assert done["state"] == "partial" and "optimizer" in done["detail"]
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"] and lab.now >= 600
+
+
+def add_to_log(lab, text: str):
+    with (lab.training / "mabel" / "log.txt").open("a", encoding="utf-8") as file:
+        file.write(text)
+
+
+def test_the_optimizer_of_another_save_confirms_nothing(lab, grant):
+    """A scheduled save can log its end after the request was sent."""
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500, optimizer="silent")
+    add_to_log(lab, "Saving at step 612\nSaved optimizer to /old/optimizer.pt\n")
     plan = lab.plan_action("stop")
-    optimizer = lab.training / "mabel" / "optimizer.pt"
-    lab.fake.on_act = lambda path: optimizer.write_bytes(b"")
+    late = "Saving at step 600\nSaved optimizer to /invented/optimizer.pt\n"
+    lab.fake.on_act = lambda path: add_to_log(lab, late)
     assert lab.run(plan)["state"] == "partial"
     assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+
+
+def test_a_failure_before_the_request_does_not_count(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    add_to_log(lab, "Saving at step 612\nCould not save optimizer\n")
+    assert lab.run(lab.plan_action("stop"))["state"] == "complete"
+
+
+@pytest.mark.parametrize("size", [0, 6 * 1024**2])
+def test_a_save_is_confirmed_beside_any_length_of_log(lab, grant, size):
+    """The UI cuts a first read to 5 MiB, but the offset still counts the whole file."""
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    log = lab.training / "mabel" / "log.txt"
+    if size:
+        log.write_text("é step\n" * (size // 8), "utf-8")
+    else:
+        log.unlink()
+    assert lab.run(lab.plan_action("stop"))["state"] == "complete"
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_log_that_cannot_be_read(lab, grant, when):
+    """Before the request nothing is sent. After it, one failed read is only a delay."""
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan, read, failed = lab.plan_action("stop"), lab.client.read, []
+
+    def broken(path, **params):
+        if path.endswith("/log") and not failed:
+            if when == "before" or lab.fake.acts:
+                failed.append(path)
+                return {"log": "Error reading log file", "offset": 0, "reset": True}
+        return read(path, **params)
+
+    lab.client.read = broken
+    done = lab.run(plan)
+    assert failed and done["state"] == ("failed" if when == "before" else "complete")
+    assert len(lab.fake.acts) == (0 if when == "before" else 2)
 
 
 def test_a_job_that_ends_while_it_should_save_is_not_stopped(lab, grant):

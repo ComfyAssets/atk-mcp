@@ -75,7 +75,10 @@ class Trainer:
     process: subprocess.Popen
     saves: bool = True
     samples: bool = True
-    saves_optimizer: bool = True  # the trainer goes on when that write fails
+    # What becomes of optimizer.pt; the trainer goes on after a failed write. written, refused
+    # (nothing is written) and cut (only the first chunk is) are what a disk can do. claimed and
+    # empty log a success without a good file, and silent writes the file and logs nothing.
+    optimizer: str = "written"
     lingers: bool = False  # a stop does not end it
     writing: Iterator | None = None  # a save that is being written
 
@@ -182,26 +185,41 @@ class Fake:
                     trainer.writing = None
             elif job["save_now"] and trainer.saves:
                 job["save_now"] = False
-                trainer.writing = self.write_save(job, trainer.saves_optimizer)
+                trainer.writing = self.write_save(job, trainer.optimizer)
                 next(trainer.writing)
             elif job["sample_now"] and trainer.samples:
                 job["sample_now"] = False
 
-    def write_save(self, job, optimizer: bool) -> Iterator[str]:
+    def write_save(self, job, optimizer: str) -> Iterator[str]:
         """BaseSDTrainProcess.save in slow motion: the weights first, then the optimizer."""
         folder = Path(self.settings["TRAINING_FOLDER"]) / job["name"]
         weights = folder / f"{job['name']}_{job['step']:09}.safetensors"
+        state = folder / "optimizer.pt"
+
+        def log(text: str):
+            with (folder / "log.txt").open("a", encoding="utf-8") as file:
+                file.write(text)
+
         job["info"] = "Saving model"
+        log(f"\nSaving at step {job['step']}\n")
         weights.write_bytes(b"half")
         yield "weights begun"
         weights.write_bytes(b"all of it")
+        log(f"Saved checkpoint to {weights}\n")
         yield "weights done"
         yield "nothing to see"
         yield "still nothing"
-        if optimizer:
-            (folder / "optimizer.pt").write_bytes(b"half")
+        if optimizer in ("written", "cut", "silent"):
+            state.write_bytes(b"half")
             yield "optimizer begun"
-            (folder / "optimizer.pt").write_bytes(b"all of it")
+        if optimizer in ("written", "silent"):
+            state.write_bytes(b"all of it")
+        if optimizer == "empty":
+            state.write_bytes(b"")
+        if optimizer in ("refused", "cut"):
+            log("[Errno 28] No space left on device\nCould not save optimizer\n")
+        elif optimizer != "silent":
+            log(f"Saved optimizer to {state}\n")
         job["info"] = "Training"
 
     # The server
