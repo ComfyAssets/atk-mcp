@@ -63,7 +63,7 @@ If a job was trained again into the same folder, old and new samples can be mixe
 
 ### Old checkpoints
 
-**AI Toolkit deletes old checkpoints while it trains.** It keeps only the newest ones; the job's setting `max_step_saves_to_keep` says how many. A plan of `plan_new_training` sets this number high enough to keep them all. For a job you made in AI Toolkit itself, its own setting counts.
+**AI Toolkit deletes old checkpoints while it trains.** It keeps only the newest ones; the job's setting `max_step_saves_to_keep` says how many. A plan of `plan_new_training` sets this number high enough to keep every scheduled save. Files from extra “save now” requests count too, so they can push old ones out. For a job you made in AI Toolkit itself, its own setting counts.
 
 - `list_checkpoints` lists the deleted steps from the log of the last run. If this cannot be known, `deleted_steps` is `null` and `problems` says why.
 - A “save now” can also make AI Toolkit delete the oldest one. The plan warns you.
@@ -80,7 +80,7 @@ If a job was trained again into the same folder, old and new samples can be mixe
 
 **The name decides the folder.** AI Toolkit writes the results into a folder with the job's name. If that folder already exists, AI Toolkit would continue from the files in it. So a plan with such a name is refused; choose another one. A name that a job already has is refused too.
 
-Every plan keeps all checkpoints and makes samples before the first step, so that you can compare with the untrained model. Use at least one prompt **without** the trigger. It shows whether your subject also appears where you did not ask for it.
+Every plan keeps all scheduled saves; [extra saves can push old ones out](#old-checkpoints). When sampling is on, it also makes samples before the first step, so that you can compare with the untrained model. When sampling is off, there are no samples at all. Use at least one prompt **without** the trigger. It shows whether your subject also appears where you did not ask for it.
 
 Not possible: jobs with several datasets, masks or control pictures, sliders, training a whole model, and starting from another LoRA. A dataset folder that is a link is refused. Pictures in linked sub-folders are not counted, because AI Toolkit does not train on them.
 
@@ -100,8 +100,10 @@ The plan says whether this is the first start or continues from a checkpoint (`m
 
 - A job that has ended is also in the way while a process with its number exists. The number may belong to another program by now. AI Toolkit's web UI can then still start your job.
 - A start is refused when it is not certain which folder the training writes to. This happens when the job's own config names a relative or different folder, or another name.
+- AI Toolkit continues from the newest file whose name starts with the job's name, also when it is a copy that you made, such as `myjob-backup.safetensors`. A start is refused then, and the message names the file. Move it out of the job's folder.
+- A start is refused when the job's settings hold a dollar sign with an opening brace. AI Toolkit would replace it by a value of its environment, which can be your Hugging Face token, and write that into the job's log. You can still save, sample and stop such a job.
 - Other programs on the GPU cannot be named. You get a warning when the GPU already uses 4 GiB or more.
-- ATK MCP looks again between adding the job to its queue and starting the queue. If another job came in between, the queue is not started, the result is `partial`, and your job waits in the queue.
+- ATK MCP looks again between adding the job to its queue and starting the queue. If something changed or came in between, ATK MCP does not send the queue start, and the result is `partial`. Your job is in the queue then. **It may already be running**, if its queue was running anyway. Check `get_job` and `get_status`.
 - `complete` means that the job is in its queue and the queue runs. It does not wait for the training to begin: look with `get_job`.
 
 ### `save_now` and `sample_now`
@@ -110,9 +112,11 @@ The training saves a checkpoint, or makes samples, after its current step. The j
 
 ### `stop`
 
-**A stop loses the steps since the last save, unless the plan saves first.** Saving first is the default. With `save_first=false` the plan says how many steps are lost (`steps_lost`); `null` means that nobody knows.
+**A stop loses the steps since the last save, unless the plan saves first.** Saving first is the default. Even then a few steps are lost: the training goes on while ATK MCP makes sure that the save is complete. The steps after `saved_step` in the result are gone.
 
-- When it saves first, the job is stopped **only** after the save is complete. If the save fails or is not confirmed within 10 minutes, the result is `partial` and **the job keeps running**. The stop is also not sent when it is unknown whether the save request arrived (`unknown`), or when the log could not be read before it (`failed`).
+With `save_first=false` the plan estimates how many steps are lost (`steps_lost`). The number is from the time of the plan. The training goes on until the stop, so the real loss can be different. `null` means that nobody knows.
+
+- When it saves first, the job is stopped **only** after the save is complete. If the save fails or is not confirmed within 10 minutes, the result is `partial` and **the job keeps running**. The same happens when somebody changed the job during the wait, or when AI Toolkit is writing another checkpoint at that moment: the save is there (`saved_step`), and the stop is not sent. The stop is also not sent when it is unknown whether the save request arrived (`unknown`), or when the log could not be read before it (`failed`).
 - To be sure of the save, ATK MCP reads two lines that AI Toolkit writes into its log: “Saved optimizer” and “Could not save optimizer”. If a later AI Toolkit words them differently, a stop that saves first ends as `partial` and does not stop the job. The same happens if any other save fails in that time.
 - Without a save, a stop is `busy` while AI Toolkit writes a checkpoint, because it would damage the file.
 - After the stop, ATK MCP waits up to 90 seconds until the process is gone. If it is not, the result is `partial`: check `list_jobs` before you start anything else.
@@ -123,7 +127,7 @@ While a save or sample request waits, a stop of the **same** job is `busy`, for 
 
 ## Running a plan
 
-`run_experiment` first looks whether everything is still as planned. If the job, the checkpoint to continue from or the dataset's numbers changed, it refuses, and you need a new plan. Then it works in the background; ask `get_experiment` for the result.
+`run_experiment` first looks whether everything is still as planned. If the job, the files to continue from (the checkpoint and `optimizer.pt`) or the dataset's numbers changed, it refuses, and you need a new plan. Then it works in the background; ask `get_experiment` for the result.
 
 | State | Meaning | What to do |
 |---|---|---|

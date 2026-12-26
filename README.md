@@ -117,7 +117,7 @@ Add names to `ATK_ENABLE`, separated by commas and without spaces, and restart y
 
 For example, `ATK_ENABLE=train_create,train_start`. Every action still starts as a plan, and `run_experiment` runs a plan once. Set your client to [ask before `run_experiment`](docs/clients.md#approval).
 
-**A stop loses the steps since the last save, unless the plan saves first.** Plans save first unless you ask for something else.
+**A stop loses the steps since the last save, unless the plan saves first.** Plans save first unless you ask for something else. Then only the few steps after that save are lost, because the training goes on while the save is checked.
 
 ## Good to know
 
