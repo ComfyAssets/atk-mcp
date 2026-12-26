@@ -8,19 +8,19 @@ ATK MCP is made for Linux and macOS. Windows is untested, and `doctor` says so t
 
 ## Install
 
-The commands below pin one exact commit, so that they always install the same code. **There is no release yet.** Replace `<commit>` with the full code from the release notes once there is one.
+The commands below pin one exact commit, so that they always install the same code. They install version 0.1.0.
 
 Git does the login. Never put a token in the address, because it would stay in your shell history.
 
 ```sh
 # with an SSH key on GitHub
-uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@<commit>"
+uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
 
 # with the GitHub CLI, after: gh auth login, then gh auth setup-git
-uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@<commit>"
+uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
 
 # with pipx instead of uv
-pipx install "git+ssh://git@github.com/ComfyAssets/atk-mcp@<commit>"
+pipx install "git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
 
 # from a wheel file that somebody built for you with: uv build
 uv tool install "/path/to/atk_mcp-0.1.0-py3-none-any.whl"
@@ -103,8 +103,8 @@ Then [connect your client](clients.md).
 To update or go back, install the other commit over the current one. Restart your client afterwards.
 
 ```sh
-uv tool install --force "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@<commit>"
-pipx install --force "git+ssh://git@github.com/ComfyAssets/atk-mcp@<commit>"
+uv tool install --force "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
+pipx install --force "git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
 ```
 
 To remove it, first remove `atk` from your client, then run:

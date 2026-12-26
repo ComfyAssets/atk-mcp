@@ -6,7 +6,7 @@ ATK MCP is a local [MCP](https://modelcontextprotocol.io) server. It runs on the
 
 **Nothing runs until you allow it.** A new installation can only look and plan. You switch on each kind of work yourself.
 
-> **Version 0.1 is not released yet.** It has been used with one real AI Toolkit on Linux, for a few trainings. Claude Code and Codex have looked and planned with it, but not yet run a plan. [What has been verified](docs/verification.md) has the details.
+> **Version 0.1.0 is new.** It has been used with one real AI Toolkit on Linux, for a few trainings. Claude Code and Codex have looked and planned with it, but not yet run a plan. [What has been verified](docs/verification.md) has the details.
 
 ## Quick start
 
@@ -14,18 +14,18 @@ You need a running AI Toolkit web UI, Python 3.11 or newer, [uv](https://docs.as
 
 ### 1. Install
 
-Replace `<commit>` with the full commit code from the release notes. There is no release yet, so there is no code to use today; until then, [run it from a checkout](#develop).
+Both commands install version 0.1.0. The long code pins the exact version, so the command always installs the same thing. If the command is not found afterwards, run `uv tool update-shell` and open a new terminal.
 
 With an SSH key on GitHub:
 
 ```sh
-uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@<commit>"
+uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
 ```
 
 With the GitHub CLI (run `gh auth login` and `gh auth setup-git` once):
 
 ```sh
-uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@<commit>"
+uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
 ```
 
 If the command is not found afterwards, run `uv tool update-shell` and open a new terminal.
