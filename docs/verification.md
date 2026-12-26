@@ -20,7 +20,7 @@ Keep names, trigger words, paths and pictures of real people out of this page.
 | Create and start a job | Yes | Yes, one job from an old job's recipe |
 | Save now, make samples now | Yes | Yes, once each |
 | Stop, with and without a save first | Yes | Only with a save first |
-| Lost replies, refusals, a server that ends during a run | Yes | Only `run_experiment` without a plan was refused; the rest is not done |
+| Lost replies, refusals, a server that ends during a run | Yes | Two refusals: `run_experiment` without a plan, and a start while another job ran. The rest is not done |
 | Package: build, install elsewhere, start | Yes, on Linux | – |
 
 | System | State |
@@ -70,14 +70,27 @@ A new dataset of six drawn shapes, without photos. A new job with the recipe of 
 - `list_experiments` shows all six actions as `complete`.
 - The 11 older jobs were byte for byte the same in the web UI's job list before and after. AI Toolkit's settings were not compared.
 
+## More live checks the same day (2026-12-25)
+
+A second short training on six copied training pictures with their captions, and then one full training. Both used the recipe of a finished job.
+
+| Step | Result |
+|---|---|
+| Stop without a save first | The plan said that 7 steps would be lost: the job was at step 27 and the last save was at 20. After the stop the job stood at step 20 and the process was gone |
+| Continue | The plan said that it would resume from step 20. The trainer continued from 20 and finished at step 60 with the final file |
+| Start while another job runs | A start of a second job on the same GPU answered `busy`, named the running job and sent nothing. Its plan stayed usable |
+| A full training | 65 captioned pictures, 3000 steps, a save every 250: created by one plan and started by another, after the GPU was free. It ran for about 94 minutes and finished. The 11 scheduled step files and the final file were on disk, none deleted, and the log showed no error |
+| Read tools on the full training | `get_job`, `list_checkpoints` and `view_samples` answered during and after the run. Two sample grids of 20 pictures were made from it |
+
+The two test jobs and their datasets were deleted afterwards, in the web UI's own way and with the owner's OK. ATK MCP has no tool that deletes.
+
 ## Not tested live
 
 - A lost reply.
-- A busy queue with somebody else's job.
+- A job that only waits in the queue, without running, when ours is started.
 - A stopped job whose process still lives.
 - A job or file that is edited after the plan.
 - A save whose `optimizer.pt` fails.
-- A stop without a save first.
 - A training from a model preset. It was only planned.
 - A real AI client, and stdio with a real AI Toolkit.
 - macOS.
