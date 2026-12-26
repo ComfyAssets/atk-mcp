@@ -1,7 +1,6 @@
 """Where a job would continue: the trainer loads the newest file in the job's folder."""
 
 import glob
-import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +10,6 @@ from .client import Problem
 from .jobs import writes_to
 from .recipe import number, process_of, section
 
-HEADER_LIMIT = 16 * 1024**2
 UNCERTAIN = (
     "The job's config does not confirm that the trainer writes to the folder that AI Toolkit's"
     " web UI reads, so it is unknown which step is saved."
@@ -54,21 +52,6 @@ def created(path: Path) -> int:
         raise Problem(outputs.UNREADABLE) from None
 
 
-def stored_step(path: Path) -> int | None:
-    """The step in a safetensors file's metadata: training_info, itself JSON, has it."""
-    try:
-        with path.open("rb") as file:
-            length = int.from_bytes(file.read(8), "little")
-            if not 0 < length <= HEADER_LIMIT:
-                return None
-            meta = section(json.loads(file.read(length)), "__metadata__")
-        info = json.loads(meta.get("training_info"))
-    except (OSError, TypeError, ValueError, RecursionError):
-        return None
-    step = info.get("step") if isinstance(info, dict) else None
-    return step if type(step) is int and step >= 0 else None
-
-
 def candidates(folder: Path, row: dict) -> set[Path]:
     """All that the trainer chooses the newest of: whatever starts with the job's name."""
     process, name = process_of(row), row["name"]
@@ -104,7 +87,7 @@ def resume_of(row: dict, training: Path) -> Resume:
     newest, warnings = found[-1], ()
     step = newest.step
     if newest.final:
-        step = stored_step(newest.path)
+        step = outputs.stored_step(newest.path)
         if step is None:
             warnings = (UNREADABLE_FINAL,)
             step = next((c.step for c in reversed(found) if not c.final), None)

@@ -1,9 +1,9 @@
 """The Workbench: every tool is one of its methods."""
 
 import logging
+import secrets
 import threading
 import time
-import uuid
 from typing import Annotated
 
 from filelock import Timeout
@@ -20,17 +20,17 @@ from .new_training import NewTraining
 from .run_record import Run
 from .samples import Samples
 from .status import Status
-from .store import UNAVAILABLE, WORKER, StorageError, Store
+from .store import UNAVAILABLE, UNKNOWN, WORKER, StorageError, Store
 
 PLAN_SECONDS = 15 * 60
 PlanHandle = Annotated[
     str,
-    Field(pattern=r"^plan-[a-f0-9]{32}$", description="The plan_id of a plan."),
+    Field(pattern=r"^plan-[a-f0-9]{24}$", description="The plan_id of a plan."),
 ]
 ExperimentHandle = Annotated[
     str,
     Field(
-        pattern=r"^exp-[a-f0-9]{32}$",
+        pattern=r"^exp-[a-f0-9]{24}$",
         description="An experiment_id from run_experiment or list_experiments.",
     ),
 ]
@@ -64,7 +64,8 @@ class Workbench(
         The record is {"body": body, "expires": unix time}. The body has an operation of GRANTS
         and a binding.
         """
-        key = f"plan-{uuid.uuid4().hex}"
+        # 96 random bits. A longer one looks like a key, and secret filters remove it.
+        key = f"plan-{secrets.token_hex(12)}"
         expires = int(time.time()) + PLAN_SECONDS
         grant = GRANTS[body["operation"]]
         self.store.put(key, {"body": body, "expires": expires})
@@ -123,7 +124,7 @@ class Workbench(
         """Read the record of a plan that was run. state is submitted or running while it works; complete when the result was seen; partial when only a part was done; failed when AI Toolkit refused or was not reached, so nothing was changed; and unknown when a request was sent and its outcome is not known: look in AI Toolkit's web UI, it is never sent again. requests lists what was sent, in order. A stop that saves first can take more than ten minutes."""
         found = self._recorded(experiment_id)
         if found is None:
-            raise Problem("Unknown handle. Refresh the listing.")
+            raise Problem(UNKNOWN)
         return found
 
     def _recorded(self, key: str) -> dict | None:

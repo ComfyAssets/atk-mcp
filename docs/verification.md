@@ -1,9 +1,9 @@
 # What has been verified
 
-ATK MCP was used with one real AI Toolkit on 2026-12-25: first only to look, then for one short training. Everything else was tested offline.
+ATK MCP was used with one real AI Toolkit on 2026-12-25: first only to look, then for trainings, and then from two real AI clients. Everything else was tested offline.
 
 - **Offline** means: automatic tests with a synthetic AI Toolkit. That is a small stand-in, written from the source of AI Toolkit 0.14.6. If we misread the source, the stand-in has the same mistake, and the tests do not notice.
-- **Live** means: used with a real AI Toolkit. So far that was AI Toolkit 0.14.6 (commit 6eb28f0) on Linux with one GPU. The tools were called inside one Python process, not over stdio from an AI client.
+- **Live** means: used with a real AI Toolkit. So far that was AI Toolkit 0.14.6 (commit 6eb28f0) on Linux with one GPU. Except in the [tests with two real clients](#tests-with-two-real-clients-2026-12-25), the tools were called inside one Python process, not over stdio from an AI client.
 
 Keep names, trigger words, paths and pictures of real people out of this page.
 
@@ -17,10 +17,10 @@ Keep names, trigger words, paths and pictures of real people out of this page.
 | Sample pictures | Yes, with invented pictures | Yes. One of the ten grids was checked by eye |
 | Models and datasets | Yes, with invented ones | Both lists answered |
 | Plan a new training | Yes | Yes, from an old job and from a preset |
-| Create and start a job | Yes | Yes, one job from an old job's recipe |
+| Create and start a job | Yes | Yes, from an old job's recipe and from a preset. With its default memory settings the preset's training ran out of GPU memory; with cached text embeddings it finished, see below |
 | Save now, make samples now | Yes | Yes, once each |
 | Stop, with and without a save first | Yes | Only with a save first |
-| Lost replies, refusals, a server that ends during a run | Yes | Two refusals: `run_experiment` without a plan, and a start while another job ran. The rest is not done |
+| Lost replies, refusals, a server that ends during a run | Yes | Refusals: `run_experiment` without a plan and without a grant, a start while another job ran or waited, a plan after its job was edited, and wrong arguments. The rest is not done |
 | Package: build, install elsewhere, start | Yes, on Linux | – |
 
 | System | State |
@@ -31,7 +31,9 @@ Keep names, trigger words, paths and pictures of real people out of this page.
 
 | Client | State |
 |---|---|
-| Claude Code, Codex CLI, Gemini CLI, OpenCode, Antigravity CLI | Not tested. Only the entry that `atk-mcp config` prints was checked |
+| Claude Code | Used live for one session: the read tools, pictures and planning. The refusal without a grant could not be tested there |
+| Codex CLI | Used live for one session: the read tools, pictures, planning and the refusal without a grant |
+| Gemini CLI, OpenCode, Antigravity CLI | Not tested. Only the entry that `atk-mcp config` prints was checked |
 
 ## Live check without a training (2026-12-25)
 
@@ -51,7 +53,7 @@ AI Toolkit's web UI was started for this check. Its queue was off and nothing wa
 
 **The bug:** a job that was extended and resumed showed its old `total_steps`. The web UI's record keeps the old number, while the trainer follows the job's config. ATK MCP now takes the number from the config. This was fixed after the check and tested only offline.
 
-The grids were PNG files of 2.0 to 3.8 MB. No real client has opened one yet.
+The grids were PNG files of 2.0 to 3.8 MB.
 
 ## Live check with one short training (2026-12-25)
 
@@ -84,13 +86,40 @@ A second short training on six copied training pictures with their captions, and
 
 The two test jobs and their datasets were deleted afterwards, in the web UI's own way and with the owner's OK. ATK MCP has no tool that deletes.
 
+## Tests with two real clients (2026-12-25)
+
+Claude Code and Codex each had the server connected over stdio for one session. No client settings were changed. Each did nine checks with the real AI Toolkit while a training ran.
+
+| Check | Result |
+|---|---|
+| Tool list | Both clients listed all twelve tools |
+| `get_status`, `list_jobs`, `get_job`, `list_checkpoints`, `list_models`, `list_datasets`, `list_experiments` | All answered, in both clients |
+| `view_samples` | Delivered a picture with 16 cells and one with 20 cells. Both clients could see them |
+| `plan_new_training` | Both clients understood the plan |
+| Unknown arguments | Refused, in both clients |
+| `limit` as text | Refused in Codex. Claude Code turned `"5"` into a number before it sent it |
+| `run_experiment` without a grant | Refused in Codex, and the text named `train_create`. Not tested in Claude Code: a secret filter on that machine replaced the plan's handle, so the plan could not be run |
+
+**What was fixed afterwards, tested only offline:** plan and experiment handles are shorter, so that they look like the job handles, which came through the filter. Argument errors name the argument. A plan names what it starts from, lists the steps of its saves and samples, and warns when the run is too short for them. The final checkpoint shows its step.
+
+## Other live checks that day (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Start while another job waited in a queue that was not running | Refused as `busy` |
+| Run a plan after its job was edited in the web UI's own way | Refused |
+| A training from a model preset | Created and started through plans. The trainer accepted the config and trained 5 steps, then ran out of GPU memory. A preset has AI Toolkit's default memory settings: here the text embeddings were not cached, unlike in the owner's finished job of the same model |
+| The read tools on that failed job | Right: the state `error`, the out-of-memory lines and one traceback were counted |
+| The same preset with `train.cache_text_embeddings` set to true | Created and started through plans. It finished its 20 steps, with the step file at 10 and the final file. The log showed no error |
+
+Plans from a preset now warn about the memory settings. This was tested only offline.
+
 ## Not tested live
 
 - A lost reply.
-- A job that only waits in the queue, without running, when ours is started.
 - A stopped job whose process still lives.
-- A job or file that is edited after the plan.
+- A checkpoint or dataset that is changed after the plan.
 - A save whose `optimizer.pt` fails.
-- A training from a model preset. It was only planned.
-- A real AI client, and stdio with a real AI Toolkit.
+- Gemini CLI, OpenCode and Antigravity CLI.
+- `run_experiment` with a grant from a real AI client.
 - macOS.

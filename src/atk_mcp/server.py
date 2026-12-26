@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from .client import Client, Problem
 from .client_config import SERVER
 from .config import package_version
+from .recipe import word
 from .runner import Workbench
 from .store import Store
 
@@ -71,6 +72,15 @@ def input_model(name: str, method) -> type[BaseModel]:
     return create_model(name, __config__=strict, **fields)
 
 
+def wrong_argument(error: ValidationError) -> str:
+    """The first wrong argument and what is wrong with it, never its value.
+
+    Only the outer name: deeper ones, and any name we do not have, are the caller's own text.
+    """
+    first = error.errors(include_input=False, include_url=False)[0]
+    return f"{word(first['loc'][0]) or '(unnamed)'}: {first['msg']}"
+
+
 def answer(result: dict | tuple[dict, list[bytes]]) -> types.CallToolResult:
     data, pictures = result if isinstance(result, tuple) else (result, [])
     text = json.dumps(data, ensure_ascii=False, allow_nan=False)
@@ -111,8 +121,7 @@ def build(workbench: Workbench) -> Server:
         try:
             args = models[name].model_validate(params.arguments or {})
         except ValidationError as exc:
-            first = exc.errors(include_input=False, include_url=False)[0]
-            return refusal(f"Invalid tool arguments. {first['msg']}")
+            return refusal(f"Invalid tool arguments. {wrong_argument(exc)}")
         try:
             # Not model_dump(): a value must arrive as it was checked.
             values = {

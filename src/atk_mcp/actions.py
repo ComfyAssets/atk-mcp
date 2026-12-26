@@ -6,6 +6,7 @@ the plan has to wait.
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -54,13 +55,16 @@ def gpus_in(gpu_ids: Any) -> set[str]:
     return {part.strip() for part in str(gpu_ids).split(",")}
 
 
-def in_the_way(row: dict, rows: list[dict]) -> list[str]:
+def in_the_way(
+    row: dict, rows: list[dict], job_handle: Callable[[str], str]
+) -> list[str]:
     """Why this job cannot start now: whatever waits, runs or still lives on one of its GPUs."""
     found = []
     for other in rows:
         if not gpus_in(row.get("gpu_ids")) & gpus_in(other.get("gpu_ids")):
             continue
-        name, state = other.get("name"), other.get("status")
+        name = outputs.shown_name(other.get("name")) or job_handle(other.get("id"))
+        state = other.get("status")
         if state in ACTIVE:
             found.append(f"The job {name} is {state} on a GPU that this job uses.")
         elif outputs.alive(other.get("pid")):
@@ -157,7 +161,7 @@ class JobActions:
         return {
             "mode": resume.mode,
             "from_step": resume.step,
-            "blocked_by": in_the_way(row, self.client.jobs()),
+            "blocked_by": in_the_way(row, self.client.jobs(), self.job_handle),
             "warnings": warnings + self._gpu_warnings(row),
         }
 
@@ -213,7 +217,7 @@ class JobActions:
     def _look_at_start(self, body: dict) -> list[str]:
         """What blocks the planned start now."""
         row, others = self._start_rows(body)
-        return in_the_way(row, [row, *others])
+        return in_the_way(row, [row, *others], self.job_handle)
 
     def _start_rows(self, body: dict) -> tuple[dict, list[dict]]:
         """The job, when it is still as planned, and all others, from one read."""
@@ -306,7 +310,7 @@ class JobActions:
         state = run.record["result"]["job_state"] = row.get("status")
         if state not in ("queued", "running"):
             raise Problem(f"{NOT_RUN} The job is {state} now.")
-        if blockers := in_the_way(row, others):
+        if blockers := in_the_way(row, others, self.job_handle):
             raise Problem(f"{NOT_RUN} {' '.join(blockers)}")
         run.send("queue_start", lambda: self.client.run_queue(body["gpu_ids"]))
         return "The job is in its queue and the queue runs. Follow it with get_job."

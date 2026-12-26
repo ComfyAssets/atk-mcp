@@ -1,6 +1,7 @@
 """run_experiment and get_experiment: one plan, run at most once."""
 
 import json
+import re
 import threading
 
 import pytest
@@ -198,7 +199,7 @@ def test_a_lock_has_a_known_name(lab):
 
 def test_recovery_looks_at_the_lock_of_each_record(lab):
     store, other = lab.workbench.store, lab.workbench.job_handle("j2")
-    keys = [f"exp-{n:032x}" for n in range(4)]
+    keys = [f"exp-{n:024x}" for n in range(4)]
     for key, lock in zip(keys, (lab.done_job, other, "worker", "../x"), strict=True):
         store.put(key, {"state": "running", "lock": lock})
     with store.lock(lab.done_job):
@@ -213,7 +214,7 @@ def test_recovery_looks_at_the_lock_of_each_record(lab):
 
 
 def test_reading_an_experiment_notices_a_dead_worker(lab):
-    key = f"exp-{1:032x}"
+    key = f"exp-{1:024x}"
     lab.workbench.store.put(key, {"state": "running", "lock": lab.done_job})
     assert lab.workbench.get_experiment(key)["state"] == "unknown"
 
@@ -223,7 +224,7 @@ def test_reading_an_experiment_notices_a_dead_worker(lab):
     [("confirmed", "The save was requested"), ("sent", "whether the save request")],
 )
 def test_a_stop_interrupted_in_its_save_says_what_is_known(lab, outcome, said):
-    key, store = f"exp-{1:032x}", lab.workbench.store
+    key, store = f"exp-{1:024x}", lab.workbench.store
     record = {
         "state": "running",
         "lock": lab.done_job,
@@ -240,6 +241,15 @@ def test_a_stop_interrupted_in_its_save_says_what_is_known(lab, outcome, said):
 
 
 # -- what a record shows
+
+
+def test_plans_and_runs_have_handles_as_short_as_the_others(lab, grant):
+    """32 hex characters look like a key, and a client's secret filter took them out."""
+    grant("train_start")
+    plan = lab.plan_action("start")
+    assert re.fullmatch(r"plan-[a-f0-9]{24}", plan)
+    assert lab.run(plan)["experiment_id"] == exp(plan)
+    assert lab.plan_action("start") != plan
 
 
 def test_a_record_holds_no_config_and_no_prompt(lab, grant):
@@ -261,7 +271,7 @@ def test_a_finished_plan_is_read_without_a_grant(lab, grant):
 
 
 def test_unknown_handles_are_refused(lab):
+    with pytest.raises(Problem, match="new plan"):
+        lab.workbench.run_experiment(f"plan-{1:024x}")
     with pytest.raises(Problem, match="handle"):
-        lab.workbench.run_experiment(f"plan-{1:032x}")
-    with pytest.raises(Problem, match="handle"):
-        lab.workbench.get_experiment(f"exp-{1:032x}")
+        lab.workbench.get_experiment(f"exp-{1:024x}")

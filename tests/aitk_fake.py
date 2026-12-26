@@ -61,6 +61,13 @@ def end(process: subprocess.Popen):
     process.wait()
 
 
+def weights(step: int | None) -> bytes:
+    """The start of a safetensors file as the trainer writes it, with the step in its metadata."""
+    meta = {} if step is None else {"training_info": json.dumps({"step": step})}
+    header = json.dumps({"__metadata__": meta}).encode()
+    return len(header).to_bytes(8, "little") + header
+
+
 def touch(folder: Path, *names: str):
     """Make small files with these names."""
     folder.mkdir(parents=True, exist_ok=True)

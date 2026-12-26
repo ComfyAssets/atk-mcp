@@ -19,6 +19,9 @@ DEFAULT_FOLDER = "~/.local/state/atk-mcp"
 WORKER = "worker"  # the lock of work that needs the GPU or makes a job
 LOCK = re.compile(r"worker|job-[a-f0-9]{24}")
 UNAVAILABLE = "The local records cannot be used. Check ATK_STATE and its permissions."
+UNKNOWN = "Unknown handle. Refresh the listing."
+# No tool lists plans, so there is nothing to refresh.
+UNKNOWN_PLAN = "This plan is unknown or expired. Make a new plan."
 INTERRUPTED = "The worker was interrupted."
 CHECK = "Check AI Toolkit before planning again."
 # CASE keeps json_extract from ever seeing invalid JSON.
@@ -123,7 +126,7 @@ class Store:
         if row is None:
             if optional:
                 return None
-            raise Problem("Unknown handle. Refresh the listing.")
+            raise Problem(UNKNOWN_PLAN if kind == "plan" else UNKNOWN)
         try:
             return json.loads(row[0])
         except (TypeError, ValueError, RecursionError):

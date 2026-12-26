@@ -16,7 +16,7 @@ URL = "http://127.0.0.1:8675"
 
 
 def exp(number):
-    return f"exp-{number:032x}"
+    return f"exp-{number:024x}"
 
 
 @pytest.fixture
@@ -54,6 +54,13 @@ def test_an_unknown_handle_is_a_problem_unless_optional(store):
     with pytest.raises(Problem, match="Unknown handle"):
         store.get("job", "job-0")
     assert store.get("job", "job-0", optional=True) is None
+
+
+def test_an_unknown_plan_asks_for_a_new_plan(store):
+    """No tool lists plans, so there is no listing to refresh."""
+    with pytest.raises(Problem, match="unknown or expired.*new plan") as caught:
+        store.get("plan", "plan-0")
+    assert "listing" not in str(caught.value)
 
 
 def test_a_record_that_is_not_json_is_a_problem(store):

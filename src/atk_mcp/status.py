@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
+from . import outputs
 from .client import NeedsToken, Problem
 from .grants import enabled
 from .recipe import total_steps
@@ -93,7 +94,7 @@ class Status:
         # The row's info text is left out: it can hold an error with a path.
         return {
             "job": self.job_handle(job.get("id")),
-            "name": job.get("name"),
+            "name": outputs.shown_name(job.get("name")),
             "state": job.get("status"),
             "gpu_ids": job.get("gpu_ids"),
             "step": job.get("step"),

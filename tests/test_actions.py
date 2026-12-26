@@ -4,18 +4,12 @@ import json
 import os
 
 import pytest
+from aitk_fake import weights
 from conftest import UNCERTAIN
 
 from atk_mcp.client import Problem
 
 START = ["/api/jobs/j1/start", "/api/queue/0/start"]
-
-
-def weights(step: int | None) -> bytes:
-    """The start of a safetensors file as the trainer writes it, with the step in its metadata."""
-    meta = {} if step is None else {"training_info": json.dumps({"step": step})}
-    header = json.dumps({"__metadata__": meta}).encode()
-    return len(header).to_bytes(8, "little") + header
 
 
 # -- start
@@ -72,6 +66,17 @@ def test_the_plan_already_names_what_blocks(lab):
     lab.job("j2", name="theirs", status="queued")
     got = lab.workbench.plan_job_action(lab.done_job, "start")
     assert "theirs" in got["blocked_by"][0]
+
+
+@pytest.mark.parametrize("state", ["queued", "stopped"])
+def test_a_blocker_with_a_path_as_its_name_is_named_by_its_handle(lab, grant, state):
+    grant("train_start")
+    lab.job("j2", name="collection/private-run", status=state, pid=os.getpid())
+    plan = lab.workbench.plan_job_action(lab.done_job, "start")
+    done = lab.run(plan["plan_id"])
+    assert done["state"] == "busy"
+    for text in (plan["blocked_by"][0], done["detail"]):
+        assert lab.workbench.job_handle("j2") in text and "private-run" not in text
 
 
 def test_a_start_that_was_not_queued_does_not_run_the_queue(lab, grant):

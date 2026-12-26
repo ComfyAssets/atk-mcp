@@ -177,6 +177,8 @@ def test_the_plan_holds_everything_the_job_needs(lab):
 def test_every_checkpoint_is_kept(lab):
     got = lab.plan_new(from_job=lab.done_job, steps=3000)  # a save every 250
     assert got["settings"]["save.max_step_saves_to_keep"] == 13
+    [note] = got["notes"]
+    assert "max_step_saves_to_keep" in note and "every scheduled checkpoint" in note
 
 
 def test_changes_are_applied_and_shown(lab):
@@ -408,13 +410,71 @@ def test_the_numbers_of_files_to_expect(lab):
     lab.configure("j1", sample={"sample_every": 250})
     got = lab.plan_new(from_job=lab.done_job)  # 1000 steps, 2 prompts
     # 250, 500, 750 and the final file; pictures also at 0.
-    assert got["expected"] == {"checkpoints": 4, "samples": 10}
+    assert got["expected"] == {
+        "checkpoints": 4,
+        "save_steps": {"count": 4, "steps": [250, 500, 750, 1000]},
+        "samples": 10,
+        "sample_steps": {"count": 5, "steps": [0, 250, 500, 750, 1000]},
+    }
+
+
+def test_long_step_lists_are_cut_and_counted(lab):
+    lab.configure("j1", sample={"sample_every": 100})
+    expected = lab.plan_new(from_job=lab.done_job, steps=6000)["expected"]
+    assert expected["save_steps"]["count"] == expected["checkpoints"] == 24
+    assert expected["save_steps"]["steps"] == [n * 250 for n in range(1, 21)]
+    assert expected["sample_steps"]["count"] == 61
+    assert expected["sample_steps"]["steps"] == [n * 100 for n in range(20)]
+
+
+@pytest.mark.parametrize("steps", [100, 250])  # the loop ends before its last number
+def test_a_run_shorter_than_its_save_interval_warns(lab, steps):
+    lab.configure("j1", sample={"sample_every": 50})
+    got = lab.plan_new(from_job=lab.done_job, steps=steps)
+    [warning] = got["warnings"]
+    assert "final file" in warning and "250" in warning
+    assert got["expected"]["save_steps"] == {"count": 1, "steps": [steps]}
+
+
+@pytest.mark.parametrize(
+    "sample", [{"sample_every": 1000}, {"sample_every": 250, "sample_start_step": 5000}]
+)
+def test_a_run_without_samples_in_between_warns(lab, sample):
+    lab.configure("j1", sample=sample)
+    got = lab.plan_new(from_job=lab.done_job)
+    [warning] = got["warnings"]
+    assert "first and the last samples" in warning
+    assert got["expected"]["sample_steps"] == {"count": 2, "steps": [0, 1000]}
+
+
+def test_a_run_one_step_longer_than_its_intervals_does_not_warn(lab):
+    lab.configure("j1", sample={"sample_every": 250})
+    assert lab.plan_new(from_job=lab.done_job, steps=251)["warnings"] == []
+
+
+def test_the_plan_names_the_dataset_and_the_starting_point(lab):
+    got = lab.plan_new(from_job=lab.done_job)
+    assert got["starting_point"] == {"job": lab.done_job, "name": "mabel"}
+    named = lab.dataset("boats", {"a": "zetxil"})
+    got = lab.plan_new(model="krea2", dataset=named)
+    assert got["starting_point"] == {"model": "krea2"}
+    assert (got["dataset"]["dataset"], got["dataset"]["name"]) == (named, "boats")
+
+
+def test_a_starting_job_with_a_path_as_its_name_is_named_by_its_handle_only(lab):
+    lab.job("j2", "collection/private-run", status="completed")
+    handle = lab.workbench.job_handle("j2")
+    got = lab.plan_new(from_job=handle)
+    assert got["starting_point"] == {"job": handle, "name": None}
+    assert "private-run" not in json.dumps(got)
 
 
 def test_no_samples_are_expected_when_sampling_is_off(lab):
     lab.configure("j1", train={"disable_sampling": True})
     got = lab.plan_new(from_job=lab.done_job)
     assert got["expected"]["samples"] == 0
+    assert got["expected"]["sample_steps"] == {"count": 0, "steps": []}
+    assert len(got["warnings"]) == 1
     assert any("Sampling is off" in w for w in got["warnings"])
 
 
@@ -424,8 +484,11 @@ def test_a_good_plan_has_no_warnings(lab):
 
 def test_caption_problems_are_counted(lab):
     mixed = {"a": "zetxil", "b": "a hill", "c": None, "d": "[trigger] at sea"}
-    got = lab.plan_new(from_job=lab.done_job, dataset=lab.dataset("mixed", mixed))
+    named = lab.dataset("mixed", mixed)
+    got = lab.plan_new(from_job=lab.done_job, dataset=named)
     assert got["dataset"] == {
+        "dataset": named,
+        "name": "mixed",
         "pictures": 4,
         "other_files": 0,
         "with_caption": 3,
@@ -459,7 +522,15 @@ def test_a_gated_model_without_a_token_warns(lab):
     lab.configure("j1", model={"arch": "krea2", "name_or_path": "krea/Krea-2-Raw"})
     assert "token" in lab.plan_new(from_job=lab.done_job)["warnings"][0]
     lab.fake.settings["HF_TOKEN"] = "made-up"
-    assert lab.plan_new(model="krea2")["warnings"] == []
+    assert not any("token" in w for w in lab.plan_new(model="krea2")["warnings"])
+
+
+def test_a_preset_warns_about_its_memory_settings(lab):
+    lab.fake.settings["HF_TOKEN"] = "made-up"
+    [warning] = lab.plan_new(model="krea2")["warnings"]
+    assert "default memory settings" in warning and "may not fit this GPU" in warning
+    assert "finished job of the same model" in warning
+    assert lab.plan_new(from_job=lab.done_job)["warnings"] == []
 
 
 def test_an_old_job_can_be_planned_without_the_presets(lab):

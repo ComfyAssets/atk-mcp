@@ -5,6 +5,8 @@ import json
 import math
 import re
 import sys
+from collections.abc import Iterable
+from itertools import chain, islice
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -29,6 +31,12 @@ CONTINUES = (
     " in it. Choose another name."
 )
 NOT_SENT = "Nothing was sent to AI Toolkit. Running the plan creates the job and does not start it."
+KEEPS_ALL = "save.max_step_saves_to_keep is set so that the plan keeps every scheduled checkpoint."
+PRESET_MEMORY = (
+    "A preset uses AI Toolkit's default memory settings, which may not fit this GPU. A plan from"
+    " a finished job of the same model keeps settings that already ran here."
+)
+STEPS_SHOWN = 20
 Changes = Annotated[
     dict[str, bool | int | float | str | list[int]],
     Field(description="Settings by path, such as train.lr or datasets.resolution."),
@@ -100,21 +108,62 @@ def whole(value: Any) -> int:
     return int(number(value) or 0)
 
 
-def expected(process: dict) -> dict:
-    """How many files the trainer will write (BaseSDTrainProcess.run)."""
-    train, sample = process["train"], process["sample"]
-    last = (
-        train["steps"] - 1
-    )  # the loop never reaches the last number; the end does its own
+def scheduled(process: dict) -> tuple[range, range]:
+    """The steps of the saves and samples inside the trainer's loop (BaseSDTrainProcess.run).
+
+    The loop never reaches the last step. The end writes its own file and samples, and the
+    samples of step 0 come before the loop.
+    """
+    steps, sample = process["train"]["steps"], process["sample"]
+    save_every = process["save"]["save_every"]
+    saves = range(save_every, steps, save_every)
     every, first = whole(sample.get("sample_every")), sample.get("sample_start_step")
-    # The multiples of every from first to last; step 0 has its own round.
-    before = (max(whole(first), 1) - 1) // every if every > 0 else 0
-    between = max(last // every - before, 0) if every > 0 else 0
-    rounds = 0 if train.get("disable_sampling") else between + 2
+    if every < 1:
+        return saves, range(0)
+    # The first multiple of every that is not before first, and not 0.
+    start = (max(whole(first), 1) - 1) // every * every + every
+    return saves, range(start, steps, every)
+
+
+def size(steps: range) -> int:
+    """len() fails for a range with more numbers than an index can have."""
+    return max(0, (steps.stop - 1 - steps.start) // steps.step + 1)
+
+
+def listed(steps: Iterable[int], count: int) -> dict:
+    """The first steps of a list that can be very long, and how many there are."""
+    return {"count": count, "steps": list(islice(steps, STEPS_SHOWN))}
+
+
+def expected(process: dict) -> dict:
+    """The files that the trainer will write, and at which steps."""
+    (saves, samples), end = scheduled(process), process["train"]["steps"]
+    checkpoints, rounds = size(saves) + 1, size(samples) + 2
+    sample_steps = listed(chain([0], samples, [end]), rounds)
+    if process["train"].get("disable_sampling"):
+        rounds, sample_steps = 0, listed([], 0)
     return {
-        "checkpoints": last // process["save"]["save_every"] + 1,
-        "samples": rounds * len(sample["samples"]),
+        "checkpoints": checkpoints,
+        "save_steps": listed(chain(saves, [end]), checkpoints),
+        "samples": rounds * len(process["sample"]["samples"]),
+        "sample_steps": sample_steps,
     }
+
+
+def schedule_warnings(process: dict) -> list[str]:
+    """What a run that is shorter than its schedules does not give."""
+    (saves, samples), found = scheduled(process), []
+    if not saves:
+        found.append(
+            f"The run ends before its first scheduled save (every {saves.step} steps). It gives"
+            " only the final file, and no other checkpoint to compare."
+        )
+    if not samples and not process["train"].get("disable_sampling"):
+        found.append(
+            "No samples are scheduled between the start and the end of the run. It gives only the"
+            " first and the last samples."
+        )
+    return found
 
 
 def gate_warnings(process: dict, archs: dict | None, token: bool) -> list[str]:
@@ -177,7 +226,7 @@ class NewTraining:
         changes: Changes | None = None,
         gpu_ids: str = "0",
     ) -> dict:
-        """Plan a new LoRA training: check it, store it for 15 minutes and return a plan_id. Nothing is created or started. Give exactly one starting point: from_job copies the recipe of an old job without its dataset, trigger and prompts (dropped lists what was left out; technical dataset settings such as resolution stay), and model takes a preset from list_models. trigger is the word that calls the subject, or null. prompts are the sample prompts; include one without the trigger, to see bleed. changes sets existing settings by path, for example {"train.lr": 0.0002, "datasets.resolution": [1024]}; folders, the model and what the plan sets itself cannot be changed. Every scheduled save is kept; extra save_now files can push old ones out. When sampling is on, samples start at step 0. settings lists what differs from the starting point; of prompts and other free text it gives only the length. Show the person the settings, the counts and the warnings before running the plan."""
+        """Plan a new LoRA training: check it, store it for 15 minutes and return a plan_id. Nothing is created or started. Give exactly one starting point: from_job copies the recipe of an old job without its dataset, trigger and prompts (dropped lists what was left out; technical dataset settings such as resolution stay), and model takes a preset from list_models. trigger is the word that calls the subject, or null. prompts are the sample prompts; include one without the trigger, to see bleed. changes sets existing settings by path, for example {"train.lr": 0.0002, "datasets.resolution": [1024]}; folders, the model and what the plan sets itself cannot be changed. Every scheduled save is kept; extra save_now files can push old ones out. When sampling is on, samples start at step 0. settings lists what differs from the starting point; of prompts and other free text it gives only the length. starting_point and dataset name what the plan starts from. expected gives the steps of the saves and samples, with the first 20 of each. Show the person the starting point, the dataset, the settings, the counts and the warnings before running the plan."""
         if (from_job is None) == (model is None):
             raise Problem("Give exactly one starting point: from_job or model.")
         check_words(name, trigger, prompts)
@@ -187,7 +236,7 @@ class NewTraining:
             raise Problem("Give the steps once: in steps or in changes.")
         if any(row.get("name") == name for row in self.client.jobs()):
             raise Problem("AI Toolkit already has a job with this name.")
-        start, dropped, archs = self._start(from_job, model)
+        start, origin, dropped, archs = self._start(from_job, model)
         process = copy.deepcopy(start)
         for path, value in changes.items():
             change(process, path, value)
@@ -205,15 +254,19 @@ class NewTraining:
             raise Problem("This dataset has no pictures.")
         head = {"operation": "create", "name": name, "gpu_ids": gpu_ids}
         about = {
+            "starting_point": origin,
             "recipe": recipe(process),
             "settings": differences(start, process),
             "dropped": dropped,
-            "dataset": counts,
+            "dataset": {"dataset": dataset, "name": folder.name} | counts,
             "prompts": {"count": len(prompts), "with_trigger": with_trigger},
             "expected": expected(process),
             "warnings": warnings(process, counts, with_trigger)
-            + gate_warnings(process, archs, folders["hf_token_set"]),
+            + schedule_warnings(process)
+            + gate_warnings(process, archs, folders["hf_token_set"])
+            + ([PRESET_MEMORY] if from_job is None else []),
             "note": NOT_SENT,
+            "notes": [KEEPS_ALL],
         }
         return (
             head | about | self.preview(head | {"config": config, "binding": binding})
@@ -243,18 +296,20 @@ class NewTraining:
 
     def _start(
         self, from_job: str | None, model: str | None
-    ) -> tuple[dict, list[str], dict[str, ModelArch] | None]:
-        """The process to start from, what was dropped from it, and the presets if readable."""
+    ) -> tuple[dict, dict, list[str], dict[str, ModelArch] | None]:
+        """The process to start from, where it is from, what was dropped, and the presets if
+        readable."""
         if from_job is None:
             archs = self._presets()
-            return preset_process(archs, model), [], archs
-        old = process_to_copy(self._row(from_job))
-        process, dropped = without_person(old)
+            return preset_process(archs, model), {"model": model}, [], archs
+        row = self._row(from_job)
+        process, dropped = without_person(process_to_copy(row))
+        origin = {"job": from_job, "name": outputs.shown_name(row.get("name"))}
         try:
             archs = self._presets() or None
         except Problem:
             archs = None
-        return process, dropped, archs
+        return process, origin, dropped, archs
 
     def _presets(self) -> dict[str, ModelArch]:
         return parse_model_archs(self.client.read("/api/model_archs"))

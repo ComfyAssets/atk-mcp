@@ -93,7 +93,7 @@ class Jobs:
         return found
 
     def list_checkpoints(self, job: JobHandle) -> dict:
-        """List a job's checkpoint files that still exist, by step, with the final file last, and the steps whose checkpoint was deleted. AI Toolkit keeps only the newest ones while it trains. deleted_steps comes from the log of the last run; it is null when that cannot be known, and problems says why. log_complete is false when the beginning of a long log is missing, so more steps may have been deleted. This does not say which checkpoint is best."""
+        """List a job's checkpoint files that still exist, by step, with the final file last, and the steps whose checkpoint was deleted. AI Toolkit keeps only the newest ones while it trains. The step of the final file comes from its own metadata; it is null when that cannot be read, and saved_steps leaves it out. deleted_steps comes from the log of the last run; it is null when that cannot be known, and problems says why. log_complete is false when the beginning of a long log is missing, so more steps may have been deleted. This does not say which checkpoint is best."""
         row, problems = self._row(job), []
         folder = outputs.folder(self.client.settings()["training"], row.get("name"))
         # The log first: a save that ends in between is then not taken for a deleted one.
@@ -113,7 +113,7 @@ class Jobs:
             "checkpoints": [
                 {
                     "file": c.path.name,
-                    "step": c.step,
+                    "step": outputs.stored_step(c.path) if c.final else c.step,
                     "final": c.final,
                     "size_bytes": c.size,
                 }
@@ -146,7 +146,7 @@ class Jobs:
     def _summary(self, row: dict) -> dict:
         return {
             "job": self.job_handle(row.get("id")),
-            "name": row.get("name"),
+            "name": outputs.shown_name(row.get("name")),
             "type": word(row.get("job_type")),
             "state": row.get("status"),
             "gpu_ids": row.get("gpu_ids"),

@@ -6,7 +6,7 @@ ATK MCP is a local [MCP](https://modelcontextprotocol.io) server. It runs on the
 
 **Nothing runs until you allow it.** A new installation can only look and plan. You switch on each kind of work yourself.
 
-> **Version 0.1 is not released yet.** It has been used with one real AI Toolkit on Linux, for one short training, and not yet from a real AI client. [What has been verified](docs/verification.md) has the details.
+> **Version 0.1 is not released yet.** It has been used with one real AI Toolkit on Linux, for a few trainings. Claude Code and Codex have looked and planned with it, but not yet run a plan. [What has been verified](docs/verification.md) has the details.
 
 ## Quick start
 
@@ -90,7 +90,7 @@ opencode mcp add atk --global -- "$(command -v atk-mcp)" --config "$HOME/.config
 agy mcp add atk -- "$(command -v atk-mcp)" --config "$HOME/.config/atk-mcp/config.env"
 ```
 
-All except Claude Code replace an existing entry named `atk` without asking. Then restart the client. None of these clients has been tested with ATK MCP yet. The [client guide](docs/clients.md) shows how to make each one ask you before it runs a plan.
+All except Claude Code replace an existing entry named `atk` without asking. Then restart the client. Only Claude Code and Codex have been tested with ATK MCP so far. The [client guide](docs/clients.md) shows how to make each one ask you before it runs a plan.
 
 ### 4. Try it
 

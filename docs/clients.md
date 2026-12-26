@@ -2,7 +2,9 @@
 
 ATK MCP is a program that your AI client starts on your own computer. These clients are supported: Claude Code, Codex CLI, Gemini CLI, OpenCode and Antigravity CLI.
 
-> **None of them has been tested with ATK MCP yet.** The offline tests check the entries that `atk-mcp config` prints, and start the server with the MCP library's own client. The other steps on this page follow what each client documents. They can be wrong or out of date.
+> **Claude Code and Codex CLI were used with ATK MCP and a real AI Toolkit**, for one session each: the read tools, sample pictures and planning worked. No run was approved from a client yet. [What has been verified](verification.md#tests-with-two-real-clients-2026-12-25) has the details. **Gemini CLI, OpenCode and Antigravity CLI have not been tested.**
+>
+> Both sessions connected the server without a change to the client's settings, so the setup steps on this page were not tested. The offline tests check the entries that `atk-mcp config` prints. The other steps follow what each client documents. They can be wrong or out of date.
 
 ## Quick start
 
@@ -212,5 +214,9 @@ Assistants on the web cannot use ATK MCP. It must run on the computer that runs 
 If it reports a problem, follow its advice and restart the client. If it says `Ready.`, check that the client's entry has the same two paths, that you restarted the client, and that you trusted the folder, if the client asks for that.
 
 **A setting has no effect.** Restart the client. Environment variables win over the settings file, and clients pass on different ones. Keep the settings in the file.
+
+**A plan's ID is replaced by something like “REDACTED”.** Some clients have a filter that hides text that looks like a secret. It did that to the longer IDs of earlier versions. Update ATK MCP. If it still happens, look at your filter's settings.
+
+**“Invalid tool arguments.”** The message names the argument and what is wrong with it, for example `limit: Input should be a valid integer`.
 
 **“This is not enabled.”** That is the normal state. The message names what to add to `ATK_ENABLE`. If the name is already there, look for a space before it.

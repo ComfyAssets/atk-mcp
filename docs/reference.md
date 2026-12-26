@@ -11,7 +11,9 @@ What each tool does, what it never tells, and where the limits are. New here? St
 
 A **job** is what AI Toolkit calls a training. A **checkpoint** is a saved LoRA file. A **step** is one small piece of training work. A **trigger** is the word that calls up your subject. A **queue** is the waiting line of a GPU.
 
-The tools name jobs, datasets, plans and results by codes such as `job-…`, `ds-…`, `plan-…` and `exp-…`. The client gets them from the tools.
+The tools name jobs, datasets, plans and results by codes such as `job-…`, `ds-…`, `plan-…` and `exp-…`, each with 24 characters after the hyphen. The client gets them from the tools. No tool lists plans: if a plan is unknown or expired, make a new one.
+
+When an argument is wrong, the message names it, such as `limit: Input should be a valid integer`. It never repeats the value. An unknown name that is not a plain word is shown as `(unnamed)`.
 
 ## Permissions
 
@@ -39,13 +41,13 @@ Eleven tools change nothing in AI Toolkit. Only `run_experiment` does. All tools
 | `view_samples` | **One picture** with samples side by side, by step and prompt number | Prompt text, unless `include_text` is set. Scores |
 | `list_models` | The models of AI Toolkit's form for a new job, and which of them a plan can use | Whether a model is already downloaded |
 | `list_datasets` | Names of the datasets and the number of pictures | Pictures, captions, folders |
-| `plan_new_training` | A plan for a new training: settings, counts of pictures, captions and expected files, and warnings | The text of prompts and captions, and folders. Of free text it gives the length |
+| `plan_new_training` | A plan for a new training: what it starts from, the dataset's name, settings, counts of pictures and captions, the expected files and their steps, and warnings | The text of prompts and captions, and folders. Of free text it gives the length |
 | `plan_job_action` | A plan to start, save, sample or stop a job, with warnings and what is in the way | Prompts, folders |
 | `run_experiment` | The record of the run that it started, or `busy` | Settings and prompts of the plan |
 | `get_experiment` | The record of a run: its state, the requests that were sent, and the result | Settings and prompts of the plan |
 | `list_experiments` | The plans that were run here, newest first | What somebody did in AI Toolkit's own web UI |
 
-No tool returns the Hugging Face token from AI Toolkit's settings, or your `ATK_TOKEN`. Names of jobs, datasets, files and GPUs are shown, so do not put private words in them. The model name that comes with `include_text` can be a path on your computer.
+No tool returns the Hugging Face token from AI Toolkit's settings, or your `ATK_TOKEN`. Names of jobs, datasets, files and GPUs are shown, so do not put private words in them. A job name that is not a plain folder name, such as one with a `/`, is not shown: `name` is `null`, and the job has only its code. The model name that comes with `include_text` can be a path on your computer.
 
 What a tool returns goes to your AI client, and usually to the company that runs its model. This includes the pictures of `view_samples`.
 
@@ -59,7 +61,7 @@ What a tool returns goes to your AI client, and usually to the company that runs
 
 **Log counts** are lines, not accidents: one crash can give several. Only the last run is counted, and only the last 5 MiB of a long log.
 
-**Samples.** `view_samples` shows at most 24 pictures, in one grid. Without a choice it shows four steps, spread over the training, and the first four prompts. **You judge them by eye: version 0.1 gives no scores.** Compare pictures of the same prompt number. `baseline_step` is 0 when a picture from before the training is in the grid. `matched` is normally `null`, because AI Toolkit does not write down the prompt beside each picture. Video, sound and text samples are not shown. A full grid can be a large picture: 2.0 to 3.8 MB in our live check. We have not tried yet whether every client accepts it.
+**Samples.** `view_samples` shows at most 24 pictures, in one grid. Without a choice it shows four steps, spread over the training, and the first four prompts. **You judge them by eye: version 0.1 gives no scores.** Compare pictures of the same prompt number. `baseline_step` is 0 when a picture from before the training is in the grid. `matched` is normally `null`, because AI Toolkit does not write down the prompt beside each picture. Video, sound and text samples are not shown. A full grid can be a large picture: 2.0 to 3.8 MB in our live check. Claude Code and Codex showed grids of 16 and 20 pictures; the other clients have not been tried.
 
 If a job was trained again into the same folder, old and new samples can be mixed. `problems` warns when the times of the files show it.
 
@@ -67,6 +69,7 @@ If a job was trained again into the same folder, old and new samples can be mixe
 
 **AI Toolkit deletes old checkpoints while it trains.** It keeps only the newest ones; the job's setting `max_step_saves_to_keep` says how many. A plan of `plan_new_training` sets this number high enough to keep every scheduled save. Files from extra “save now” requests count too, so they can push old ones out. For a job you made in AI Toolkit itself, its own setting counts.
 
+- The final file has no step in its name. `list_checkpoints` reads its `step` from the file itself, and shows `null` when that is not possible. `saved_steps` holds only the files with a step in their name.
 - `list_checkpoints` lists the deleted steps from the log of the last run. If this cannot be known, `deleted_steps` is `null` and `problems` says why.
 - A “save now” can also make AI Toolkit delete the oldest one. The plan warns you.
 - A job that trains only an embedding names its files differently. Its checkpoints are not listed, and its steps can look deleted.
@@ -78,11 +81,17 @@ If a job was trained again into the same folder, old and new samples can be mixe
 - **`from_job`:** the recipe of an old job. Its dataset, trigger, prompts and other traces are left out, and `dropped` names them.
 - **`model`:** one of AI Toolkit's own presets from `list_models`, if `can_plan` is true. For other models, set up one job in the web UI and plan from it.
 
+A preset uses AI Toolkit's default memory settings, which may not fit your GPU. The plan warns you. A plan from a finished job of the same model keeps settings that already ran on your computer.
+
 `steps` and `changes` adjust settings that exist, for example `{"train.lr": 0.0002}`. The model, the folders and what the plan sets itself cannot be changed.
+
+**Check what the plan starts from.** `starting_point` has the old job's code and name, or the preset's name. `dataset` has the dataset's code and name, with the counts.
+
+**Check the steps.** `expected` has the number of checkpoint files (`checkpoints`) and pictures (`samples`). `save_steps` and `sample_steps` say at which steps they are made, the end of the run included. Each has a `count` and the first 20 `steps`. A plan warns when the run is too short for its schedule: when there is no save before the final file, or no samples between the first and the last ones.
 
 **The name decides the folder.** AI Toolkit writes the results into a folder with the job's name. If that folder already exists, AI Toolkit would continue from the files in it. So a plan with such a name is refused; choose another one. A name that a job already has is refused too.
 
-Every plan keeps all scheduled saves; [extra saves can push old ones out](#old-checkpoints). When sampling is on, it also makes samples before the first step, so that you can compare with the untrained model. When sampling is off, there are no samples at all. Use at least one prompt **without** the trigger. It shows whether your subject also appears where you did not ask for it.
+Every plan keeps all scheduled saves, so it changes `save.max_step_saves_to_keep`, and `notes` says so; [extra saves can push old ones out](#old-checkpoints). When sampling is on, it also makes samples before the first step, so that you can compare with the untrained model. When sampling is off, there are no samples at all. Use at least one prompt **without** the trigger. It shows whether your subject also appears where you did not ask for it.
 
 Not possible: jobs with several datasets, masks or control pictures, sliders, training a whole model, and starting from another LoRA. A dataset folder that is a link is refused. Pictures in linked sub-folders are not counted, because AI Toolkit does not train on them.
 

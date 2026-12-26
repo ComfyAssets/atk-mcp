@@ -106,6 +106,40 @@ async def test_unknown_and_wrongly_typed_arguments_are_refused(session):
 
 
 @in_a_loop
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"limit": "secret"}, "limit: Input should be a valid integer"),
+        ({"limit": 0}, "limit: Input should be greater than or equal to 1"),
+        ({"colour": "secret"}, "colour: Extra inputs are not permitted"),
+        # An unknown name is the caller's own text, so only a plain word comes back.
+        ({"/secret/x y": 1}, "(unnamed): Extra inputs are not permitted"),
+    ],
+)
+async def test_a_refusal_names_the_argument_and_not_its_value(lab, args, said):
+    async with McpClient(server.build(lab.workbench)) as client:
+        result = await client.call_tool("list_experiments", args)
+    assert result.is_error
+    assert result.content[0].text == f"Invalid tool arguments. {said}"
+
+
+@in_a_loop
+async def test_a_refusal_names_only_the_argument_of_a_nested_value(lab):
+    args = {
+        "name": "fresh",
+        "dataset": lab.pictures,
+        "trigger": None,
+        "prompts": ["a hill"],
+        "changes": {"/secret/x": {"a": 1}},
+    }
+    async with McpClient(server.build(lab.workbench)) as client:
+        result = await client.call_tool("plan_new_training", args)
+    text = result.content[0].text
+    assert text.startswith("Invalid tool arguments. changes: ")
+    assert "secret" not in text
+
+
+@in_a_loop
 async def test_a_job_is_named_by_its_handle_only(lab):
     async with McpClient(server.build(lab.workbench)) as client:
         for tool in ("get_job", "list_checkpoints"):
@@ -191,6 +225,12 @@ def test_status_shows_the_gpus_and_the_jobs_that_are_active(lab, monkeypatch):
             "total_steps": 900,
         },
     ]
+
+
+def test_an_active_job_with_a_path_as_its_name_is_named_by_its_handle_only(lab):
+    lab.job("j2", "collection/private-run", status="running")
+    (item,) = lab.workbench.get_status()["active_jobs"]
+    assert (item["job"], item["name"]) == (lab.workbench.job_handle("j2"), None)
 
 
 def test_status_holds_no_path_token_or_prompt_and_acts_on_nothing(lab):
@@ -306,7 +346,7 @@ async def test_a_plan_can_be_run_through_the_protocol(lab, grant):
 
 
 def record(lab, number, state="complete", **plan):
-    key = f"exp-{number:032x}"
+    key = f"exp-{number:024x}"
     lab.workbench.store.put(key, {"state": state, "plan": plan})
     return key
 

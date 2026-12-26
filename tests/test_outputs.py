@@ -23,6 +23,11 @@ def test_a_job_folder_is_found_even_before_it_exists(tmp_path):
 def test_a_name_that_is_not_one_folder_is_refused(tmp_path, name):
     with pytest.raises(Problem, match="name"):
         outputs.folder(tmp_path, name)
+    assert outputs.shown_name(name) is None
+
+
+def test_the_name_of_one_folder_is_shown_as_it_is():
+    assert outputs.shown_name("mabel v1.2") == "mabel v1.2"
 
 
 def test_a_linked_job_folder_is_refused(tmp_path):

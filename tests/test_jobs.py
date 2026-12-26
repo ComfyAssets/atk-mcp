@@ -5,7 +5,7 @@ import os
 
 import httpx
 import pytest
-from aitk_fake import touch
+from aitk_fake import touch, weights
 from conftest import UNCERTAIN
 
 from atk_mcp.client import Client, Problem
@@ -41,6 +41,15 @@ def test_a_listed_job_has_its_state_and_progress(lab):
         "process_alive": None,
         "created": "2026-01-01T00:00:01.000Z",
     }
+
+
+def test_a_job_with_a_path_as_its_name_is_named_by_its_handle_only(lab):
+    lab.job("j2", "collection/private-run")
+    handle = lab.workbench.job_handle("j2")
+    listed = lab.workbench.list_jobs()["jobs"][0]
+    for item in (listed, lab.workbench.get_job(handle)):
+        assert (item["job"], item["name"]) == (handle, None)
+        assert "private-run" not in json.dumps(item)
 
 
 def test_the_planned_steps_come_from_the_config_when_the_row_has_none(lab):
@@ -299,6 +308,19 @@ def test_deleted_checkpoints_are_reported(lab):
         {"file": "mabel.safetensors", "step": None, "final": True, "size_bytes": 1},
     ]
     assert got["log_complete"] is True and got["problems"] == []
+
+
+def test_the_final_file_shows_the_step_of_its_metadata(lab):
+    final = lab.training / "mabel" / "mabel.safetensors"
+    final.write_bytes(weights(1000))
+    got = lab.workbench.list_checkpoints(lab.done_job)
+    last = got["checkpoints"][-1]
+    assert (last["step"], last["final"]) == (1000, True)
+    assert got["saved_steps"] == [500, 750]  # the files with a step in their name
+    for content in (weights(None), b"", b"no weights at all"):
+        final.write_bytes(content)
+        got = lab.workbench.list_checkpoints(lab.done_job)
+        assert got["checkpoints"][-1]["step"] is None
 
 
 def test_a_step_saved_by_an_earlier_run_and_removed_now_is_deleted(lab):

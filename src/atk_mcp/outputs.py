@@ -1,5 +1,6 @@
 """What a training left in its output folder, and whether its process still runs."""
 
+import json
 import os
 import re
 import sys
@@ -8,7 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from .client import Problem
+from .recipe import section
 
+HEADER_LIMIT = 16 * 1024**2  # bytes of a safetensors header
 UNREADABLE = "The job's output folder cannot be read. Check its permissions."
 
 
@@ -20,6 +23,16 @@ class Checkpoint:
     final: bool  # written at the end of the run, without a step in its name
 
 
+def shown_name(name: Any) -> str | None:
+    """A job's name for an answer: None unless it names a single folder.
+
+    AI Toolkit takes any text as a name, also a path.
+    """
+    if not isinstance(name, str) or name in ("", ".", ".."):
+        return None
+    return None if re.search(r"[/\\\0]", name) else name
+
+
 def folder(training: Path, name: Any) -> Path:
     """Where AI Toolkit keeps this job's output. The folder may not exist yet."""
     if not training.is_absolute():
@@ -27,11 +40,7 @@ def folder(training: Path, name: Any) -> Path:
         raise Problem(
             "AI Toolkit's training folder is a relative path. Set an absolute one in its settings."
         )
-    if (
-        not isinstance(name, str)
-        or name in ("", ".", "..")
-        or re.search(r"[/\\\0]", name)
-    ):
+    if shown_name(name) is None:
         raise Problem("This job's name is not the name of one folder.")
     found = training / name
     try:
@@ -82,6 +91,21 @@ def size(path: Path) -> int:
     if path.is_dir():
         return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
     return path.stat().st_size
+
+
+def stored_step(path: Path) -> int | None:
+    """The step in a safetensors file's metadata: training_info, itself JSON, has it."""
+    try:
+        with path.open("rb") as file:
+            length = int.from_bytes(file.read(8), "little")
+            if not 0 < length <= HEADER_LIMIT:
+                return None
+            meta = section(json.loads(file.read(length)), "__metadata__")
+        info = json.loads(meta.get("training_info"))
+    except (OSError, TypeError, ValueError, RecursionError):
+        return None
+    step = info.get("step") if isinstance(info, dict) else None
+    return step if type(step) is int and step >= 0 else None
 
 
 def alive(pid: Any) -> bool | None:

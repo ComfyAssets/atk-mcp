@@ -25,9 +25,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `list_experiments`: the plans that were run, newest first.
 - `atk-mcp doctor` checks the settings, the grants, the state folder, AI Toolkit, the token and the folders. It changes nothing.
 - Documentation: a quick start, an installation guide, a client guide, a tool reference and a page that says what was verified.
-- First live checks with a real AI Toolkit 0.14.6 on Linux, with one short training. `docs/verification.md` has the results.
+- First live checks with a real AI Toolkit 0.14.6 on Linux, with short and full trainings, and with Claude Code and Codex as clients. `docs/verification.md` has the results.
 - `scripts/run_tests.py` runs the tests in parallel. `scripts/check_package.py` builds the package, checks its files, installs it outside the checkout and starts it.
 
+### Changed
+
+- Plan and experiment handles have 24 characters after the hyphen instead of 32. A client's secret filter took the long ones for keys. **Plans and run records from before this change are not kept:** `run_experiment` and `get_experiment` refuse their handles, though `list_experiments` can still list old runs.
+- `plan_new_training` names its starting point and its dataset, gives the steps of the expected saves and samples (`save_steps`, `sample_steps`), and says in `notes` why `max_step_saves_to_keep` changes.
+- `plan_new_training` warns when the run ends before its first scheduled save, when it has no samples between the first and the last ones, and when it starts from a preset, whose default memory settings may not fit the GPU.
+- An argument error names the argument. It never repeats the value.
+
 ### Fixed
+
+- A job's name is shown only when it is a plain folder name. A name with a path in it is `null`, and a message about what blocks a start uses the job's code instead.
+- An unknown plan handle no longer asks to refresh a listing that does not exist. It asks for a new plan.
+- `list_checkpoints` shows the step of the final file, from the file's own metadata.
 
 - `list_jobs`, `get_job` and `get_status` take `total_steps` from the job's config. A job that was extended and resumed showed its old number.
