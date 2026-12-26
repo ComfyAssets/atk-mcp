@@ -74,7 +74,7 @@ def test_a_missing_datasets_folder_is_not_created(lab):
     with pytest.raises(Problem, match="datasets folder was not found"):
         lab.workbench.list_datasets()
     assert not lab.datasets.exists()
-    lab.datasets.write_text("a file")
+    lab.datasets.write_text("a file", "utf-8")
     with pytest.raises(Problem, match="datasets folder was not found"):
         lab.workbench.list_datasets()
     assert ("GET", "/api/datasets/list") not in lab.fake.calls

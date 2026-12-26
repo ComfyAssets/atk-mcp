@@ -1,6 +1,7 @@
 """Where settings come from, and that an unrelated working directory never supplies them."""
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -262,3 +263,23 @@ def test_without_a_command_a_bad_setting_stops_the_server(place, capsys):
     assert cli.main([]) == 1
     out, err = capsys.readouterr()
     assert out == "" and "loopback" in err and err.count("\n") == 1
+
+
+@pytest.mark.skipif(os.name != "posix", reason="shell commands for Linux")
+@pytest.mark.parametrize("existing", [None, "ATK_TOKEN=keep\n"])
+@pytest.mark.parametrize("folder", ["absolute", "relative", None])
+def test_the_documented_commands_never_empty_a_settings_file(place, existing, folder):
+    guide = (CHECKOUT / "docs/install.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^```sh\n(.*?)^```", guide, re.M | re.S)
+    [setup] = [b for b in blocks if "chmod 600" in b]
+    os.environ["HOME"] = str(place)
+    if folder is None:
+        del os.environ["XDG_CONFIG_HOME"]
+    elif folder == "relative":
+        os.environ["XDG_CONFIG_HOME"] = folder
+    path = config.user_file()
+    if existing:
+        write(path, existing).chmod(0o644)
+    subprocess.run(["sh", "-eu", "-c", setup], check=True, env=os.environ)
+    assert path.read_text(encoding="utf-8") == (existing or "")
+    assert path.stat().st_mode & 0o777 == 0o600

@@ -1,6 +1,7 @@
 """The tools as an MCP client sees them."""
 
 import json
+import os
 import socket
 import sys
 from pathlib import Path
@@ -15,7 +16,10 @@ from atk_mcp import server
 from atk_mcp.client import Client, Problem
 from atk_mcp.runner import Workbench
 
-PROGRAM = Path(sys.executable).with_name("atk-mcp")
+# scripts/check_package.py names a command that is installed outside this checkout.
+PROGRAM = Path(
+    os.getenv("ATK_MCP_COMMAND") or Path(sys.executable).with_name("atk-mcp")
+)
 in_a_loop = pytest.mark.anyio
 
 

@@ -24,3 +24,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `get_experiment`: the state of a plan that was run, and which requests were sent.
 - `list_experiments`: the plans that were run, newest first.
 - `atk-mcp doctor` checks the settings, the grants, the state folder, AI Toolkit, the token and the folders. It changes nothing.
+- Documentation: a quick start, an installation guide, a client guide, a tool reference and a page that says what was verified.
+- `scripts/run_tests.py` runs the tests in parallel. `scripts/check_package.py` builds the package, checks its files, installs it outside the checkout and starts it.

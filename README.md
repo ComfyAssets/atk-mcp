@@ -2,26 +2,160 @@
 
 Let your AI assistant work with [AI Toolkit](https://github.com/ostris/ai-toolkit): look at LoRA trainings, set up a new one, and start, save, sample or stop it. You approve each plan before it runs.
 
-ATK MCP is a local [MCP](https://modelcontextprotocol.io) server. It runs on the same computer as the AI Toolkit web UI, talks to it over loopback only, and installs no GPU packages.
+ATK MCP is a local [MCP](https://modelcontextprotocol.io) server. It runs on the same computer as AI Toolkit's web UI, talks to it over loopback only, and installs no GPU packages.
 
-**Version 0.1 is in progress.** Eleven of its twelve tools change nothing in AI Toolkit: `get_status`, `list_jobs`, `get_job`, `list_checkpoints`, `view_samples`, `list_models`, `list_datasets`, `plan_new_training`, `plan_job_action`, `get_experiment` and `list_experiments`. Only `run_experiment` acts: it runs one approved plan once, if `ATK_ENABLE` allows it. It was tested with a synthetic AI Toolkit only. [PLAN.md](PLAN.md) shows the state.
+**Nothing runs until you allow it.** A new installation can only look and plan. You switch on each kind of work yourself.
 
-`atk-mcp` serves MCP over stdio, `atk-mcp doctor` checks the installation, and `atk-mcp config CLIENT` prints how to connect a client.
+> **Version 0.1 is not released yet.** It has been tested with a synthetic AI Toolkit only, never with a real one. [What has been verified](docs/verification.md) has the details.
+
+## Quick start
+
+You need a running AI Toolkit web UI, Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and access to the private repository. These commands are for Linux. The [installation guide](docs/install.md) also covers macOS and pipx.
+
+### 1. Install
+
+Replace `<commit>` with the full commit code from the release notes. There is no release yet, so there is no code to use today; until then, [run it from a checkout](#develop).
+
+With an SSH key on GitHub:
+
+```sh
+uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@<commit>"
+```
+
+With the GitHub CLI (run `gh auth login` and `gh auth setup-git` once):
+
+```sh
+uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@<commit>"
+```
+
+If the command is not found afterwards, run `uv tool update-shell` and open a new terminal.
+
+> **Do not run `uv tool install atk-mcp` or `pip install atk-mcp`.** There is no public package, and somebody else could take that name.
+
+### 2. Add your settings
+
+```sh
+mkdir -p ~/.config/atk-mcp
+touch ~/.config/atk-mcp/config.env
+chmod 600 ~/.config/atk-mcp/config.env
+```
+
+Put this in `~/.config/atk-mcp/config.env`:
+
+```dotenv
+ATK_URL=http://127.0.0.1:8675
+# Only if you started AI Toolkit with AI_TOOLKIT_AUTH: the same value.
+ATK_TOKEN=
+# Empty: look and plan only.
+ATK_ENABLE=
+```
+
+Check it. `doctor` says `Ready.` or tells you what to fix:
+
+```sh
+atk-mcp doctor
+```
+
+On a new AI Toolkit it can fail because a folder does not exist yet. [Here is what to do](docs/install.md#a-new-ai-toolkit).
+
+### 3. Connect your client
+
+**Claude Code**
+
+```sh
+claude mcp add --scope user atk -- "$(command -v atk-mcp)" --config "$HOME/.config/atk-mcp/config.env"
+```
+
+**Codex CLI**
+
+```sh
+codex mcp add atk -- "$(command -v atk-mcp)" --config "$HOME/.config/atk-mcp/config.env"
+```
+
+**Gemini CLI**
+
+```sh
+gemini mcp add -s user atk "$(command -v atk-mcp)" -- --config "$HOME/.config/atk-mcp/config.env"
+```
+
+**OpenCode**
+
+```sh
+opencode mcp add atk --global -- "$(command -v atk-mcp)" --config "$HOME/.config/atk-mcp/config.env"
+```
+
+**Antigravity CLI**
+
+```sh
+agy mcp add atk -- "$(command -v atk-mcp)" --config "$HOME/.config/atk-mcp/config.env"
+```
+
+All except Claude Code replace an existing entry named `atk` without asking. Then restart the client. None of these clients has been tested with ATK MCP yet. The [client guide](docs/clients.md) shows how to make each one ask you before it runs a plan.
+
+### 4. Try it
+
+> Use ATK to show the state of AI Toolkit and list my latest trainings.
+
+## Things to ask
+
+- “Which checkpoints of my last training still exist?”
+- “Show the samples of this job at the start, in the middle and at the end.”
+- “Plan a new training for my new dataset with the recipe of my last job. Do not run it.”
+- “Did this training run into errors?”
+- “How many steps would I lose if I stopped this job now?”
+
+## Allow it to do more
+
+Add names to `ATK_ENABLE`, separated by commas and without spaces, and restart your client.
+
+| Name | What it allows |
+|---|---|
+| `train_create` | Add a new training. This does not start it. |
+| `train_start` | Start a training, or continue one |
+| `train_save` | Ask a running training to save a checkpoint or make samples now |
+| `train_stop` | Stop a running training. By default it saves first |
+
+For example, `ATK_ENABLE=train_create,train_start`. Every action still starts as a plan, and `run_experiment` runs a plan once. Set your client to [ask before `run_experiment`](docs/clients.md#approval).
+
+**A stop loses the steps since the last save, unless the plan saves first.** Plans save first unless you ask for something else.
+
+## Good to know
+
+- **Pictures and text can leave your computer.** What a tool returns goes to your AI client, and usually to the company that runs its model. `view_samples` returns pictures. Prompts and trigger words come only when they are asked for.
+- **You judge the samples by eye.** This version does not score them.
+- **It never deletes anything in AI Toolkit** and never changes its settings. AI Toolkit itself deletes old checkpoints while it trains; [the reference explains it](docs/reference.md#old-checkpoints).
+
+## Update or remove
+
+To update, run the install command with the new commit and `--force` after `uv tool install`, then restart your client. To remove it, first remove `atk` from your client, then run:
+
+```sh
+uv tool uninstall atk-mcp
+```
+
+## Documentation
+
+| Page | What it covers |
+|---|---|
+| [Installation](docs/install.md) | Install methods, settings, `doctor` and updates |
+| [Clients](docs/clients.md) | Each client, approval and troubleshooting |
+| [Tool reference](docs/reference.md) | Every tool, permission and limit |
+| [What has been verified](docs/verification.md) | What was tested, and what was not |
+| [Changelog](CHANGELOG.md) | What changed |
 
 ## Develop
 
-You need Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
+In a checkout of the repository:
 
 ```sh
-uv sync
-uv run pytest -q
-uv run ruff check .
-uv run ruff format --check .
-uv run atk-mcp --version
+uv sync --locked
+uv run --locked atk-mcp --version
+uv run --locked python scripts/run_tests.py
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked python scripts/check_package.py   # builds and installs the package; needs the network
 ```
 
-The tests are synthetic. They need no AI Toolkit and no GPU.
+The tests are synthetic. They need no AI Toolkit and no GPU. For your own settings, copy [.env.example](.env.example) to `.env` and run `chmod 600 .env`. The file is read only when the command starts in the checkout. [PLAN.md](PLAN.md#resume-here) holds the state of the work.
 
-[.env.example](.env.example) lists the settings. The settings file is `~/.config/atk-mcp/config.env` on Linux and `~/Library/Application Support/atk-mcp/config.env` on macOS.
-
-Some files come from other projects: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+No license has been chosen yet, so none is granted. Some files come from other projects: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from textwrap import dedent
 from types import SimpleNamespace
 
 import pytest
@@ -308,3 +309,55 @@ def test_run_as_a_module_it_names_the_command_beside_python(monkeypatch, tmp_pat
     monkeypatch.setattr(sys, "executable", str(tmp_path / "python"))
     with pytest.raises(Problem, match="not found"):
         client_config.program()
+
+
+# -- docs/clients.md
+
+
+def blocks(client):
+    """(language, text) of each code block in a client's section, indented ones included."""
+    text = (ROOT / "docs/clients.md").read_text("utf-8")
+    title = client_config.CLIENTS[client].title
+    section = re.search(rf"^## {re.escape(title)}\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    fenced = r"^( *)```(\w+)\n(.*?)^\1```$"
+    return [
+        (language, dedent(body).strip())
+        for _, language, body in re.findall(fenced, section[1], re.M | re.S)
+    ]
+
+
+APPROVAL = {
+    "claude-code": {"permissions": {"ask": ["mcp__atk__run_experiment"]}},
+    "codex": {
+        "mcp_servers": {
+            "atk": {"tools": {"run_experiment": {"approval_mode": "prompt"}}}
+        }
+    },
+    "gemini": {
+        "rule": [
+            dict(
+                mcpName="atk",
+                toolName="run_experiment",
+                decision="ask_user",
+                priority=200,
+            )
+        ]
+    },
+    "opencode": {
+        "permissions": [dict(action="atk_run_experiment", resource="*", effect="ask")]
+    },
+}
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_the_guide_shows_what_the_command_prints_and_loosens_nothing(client):
+    found = blocks(client)
+    assert client_config.snippet(client, *DOCS) in [text for _, text in found]
+    line = client_config.add_command(client, *DOCS, windows=False)
+    assert any(line in text.splitlines() for _, text in found)
+    parse = {"json": json.loads, "toml": tomllib.loads}
+    data = [parse[language](text) for language, text in found if language in parse]
+    assert len(data) == 1 + (client in APPROVAL)
+    assert client not in APPROVAL or APPROVAL[client] in data
+    for _, text in found:
+        assert not re.search(r"--trust|\"trust\"|bypass|\"allow\"|ATK_", text)

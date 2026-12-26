@@ -39,7 +39,9 @@ jobs:
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
       - name: Offline suite
-        run: uv run --locked pytest -q
+        run: uv run --locked python scripts/run_tests.py
+      - name: Build, install and start the package outside the checkout
+        run: uv run --locked python scripts/check_package.py
 
   # GitHub's free plan counts a macOS minute ten times, so this runs only before a merge to main,
   # or by hand.
@@ -61,4 +63,6 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - name: Offline suite
-        run: uv run --locked pytest -q
+        run: uv run --locked python scripts/run_tests.py
+      - name: Build, install and start the package outside the checkout
+        run: uv run --locked python scripts/check_package.py
