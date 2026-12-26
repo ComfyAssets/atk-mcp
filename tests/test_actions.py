@@ -278,6 +278,19 @@ def test_a_stray_file_alone_is_what_the_trainer_would_load(lab):
         lab.workbench.plan_job_action(lab.workbench.job_handle("j2"), "start")
 
 
+def test_the_trainers_own_file_is_never_to_be_moved(lab):
+    """The name of this job is the beginning of optimizer.pt."""
+    lab.job("j2", name="opt")
+    folder = lab.training / "opt"
+    folder.mkdir()
+    (folder / "optimizer.pt").write_bytes(b"x")
+    with pytest.raises(Problem, match="from optimizer.pt") as refused:
+        lab.workbench.plan_job_action(lab.workbench.job_handle("j2"), "start")
+    said = str(refused.value)
+    assert "Never move AI Toolkit's own files" in said and "copy you made" in said
+    assert "web UI" in said
+
+
 def test_files_that_the_trainer_passes_over_do_not_block_a_start(lab, grant):
     grant("train_start")
     folder = lab.training / "mabel"

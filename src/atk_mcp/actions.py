@@ -83,8 +83,10 @@ def check_startable(row: dict, resume: Resume) -> None:
     if resume.stray:
         raise Problem(
             f"AI Toolkit would continue from {resume.stray}, because it is the newest file whose"
-            " name starts with the job's name. It is not a checkpoint that this job saved. Move it"
-            " out of the job's folder, then plan again."
+            " name starts with the job's name. It is not a checkpoint that this job saved. Never"
+            " move AI Toolkit's own files: optimizer.pt, the samples folder and step files. Only a"
+            " copy you made yourself may be moved out of the folder; then plan again. Otherwise"
+            " start this job in AI Toolkit's web UI."
         )
 
 
