@@ -18,14 +18,21 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .client import Problem
+from .template import default_job_config
 
 UNKNOWN = object()  # an expression that is not a literal
 UNDEFINED = object()  # JavaScript's undefined: the setting is removed
+HIDDEN = "(computed fields)"  # in unreadable: the entry is not a plain object
 PREFIX = "config.process[0]."
+MODEL_PATH = f"{PREFIX}model.name_or_path"
 EACH_DATASET = "datasets[x]."
 CANNOT_READ = (
     "Some default values of this model cannot be read, so a plan could differ from AI Toolkit's"
     " own form. Set up one job with this model in the web UI and give that job as from_job."
+)
+NOT_IMAGE = (
+    "Only presets of the group image can be planned. For another model set up one job in the web"
+    " UI and give it as from_job."
 )
 NO_PRESETS = "AI Toolkit sent no model presets that can be read."
 
@@ -176,18 +183,76 @@ def _constants(code: str) -> dict[str, Any]:
     return found
 
 
-def _field(chunk: str, key: str, constants: dict) -> Any:
-    """The value of a field: None when the entry has none, UNKNOWN when it is not a literal."""
-    m = re.search(rf"\b{key}:\s*", chunk)
-    if not m:
-        return None
-    parser = _Parser(chunk, m.end(), constants)
-    try:
-        value = parser.value()
-        parser.end_of_item("}")
-        return value
-    except _ERRORS:
-        return UNKNOWN
+def _after(code: str, i: int) -> int:
+    """The place after the string or comment that starts at i, else after this character."""
+    if code.startswith("//", i):
+        end = code.find("\n", i)
+        return len(code) if end < 0 else end
+    if code.startswith("/*", i):
+        end = code.find("*/", i + 2)
+        return len(code) if end < 0 else end + 2
+    quote, j = code[i], i + 1
+    if quote not in "\"'`":
+        return j
+    while j < len(code) and code[j] != quote:
+        if code[j] == "\n" and quote != "`":
+            return i + 1  # not a string after all, such as a quote in a pattern
+        j += 2 if code[j] == "\\" else 1
+    return j + 1
+
+
+def _objects(code: str) -> list[tuple[int, int]]:
+    """Where every {...} of the code starts and ends, inner ones first."""
+    found, opened, i = [], [], 0
+    while i < len(code):
+        if code[i] == "{":
+            opened.append(i)
+        elif code[i] == "}" and opened:
+            found.append((opened.pop(), i))
+        i = _after(code, i)
+    return found
+
+
+def _next_item(code: str, i: int, end: int) -> int:
+    """The place after the comma that ends the item at i, or end."""
+    depth = 0
+    while i < end:
+        if code[i] == "," and depth == 0:
+            return i + 1
+        depth += (code[i] in "([{") - (code[i] in ")]}")
+        i = _after(code, i)
+    return end
+
+
+def _fields(code: str, start: int, end: int, constants: dict) -> dict[str, Any]:
+    """The fields of the object from start to end; a value that is not a literal is UNKNOWN.
+
+    A spread, a computed key or a method can bring in any field. It is recorded as HIDDEN.
+    """
+    parser, found = _Parser(code, start + 1, constants), {}
+    while parser.peek() and parser.i < end:
+        try:
+            quoted = parser.peek() in "\"'"
+            m = None if quoted else _IDENT.match(code, parser.i)
+            key = parser.string() if quoted else m.group() if m else HIDDEN
+            parser.i = m.end() if m else parser.i
+        except _ERRORS:
+            key = HIDDEN
+        value_at = parser.i
+        if key is not HIDDEN and parser.peek() == ":":
+            value_at = parser.i = parser.i + 1
+            try:
+                found[key] = parser.value()
+                if parser.peek() not in (",", "}"):
+                    raise ValueError("a longer expression")
+            except _ERRORS:
+                found[key] = UNKNOWN
+        elif key is not HIDDEN and parser.peek() in (",", "}"):
+            found[key] = UNKNOWN  # shorthand
+        else:
+            found[HIDDEN] = UNKNOWN
+        parser.i = _next_item(code, value_at, end)
+    return found
 
 
 def _place(key: str) -> tuple[bool, list[str]] | None:
@@ -200,9 +265,8 @@ def _place(key: str) -> tuple[bool, list[str]] | None:
     return (each, path.split(".")) if re.fullmatch(r"\w+(\.\w+)*", path) else None
 
 
-def _arch(name: str, label: str, chunk: str, constants: dict) -> ModelArch:
-    def look(key: str) -> Any:
-        return _field(chunk, key, constants)
+def _arch(name: str, label: str, fields: dict) -> ModelArch:
+    look = fields.get
 
     def words(key: str) -> list[str]:
         value = look(key)
@@ -213,7 +277,7 @@ def _arch(name: str, label: str, chunk: str, constants: dict) -> ModelArch:
             return []
         return value or []
 
-    unreadable: list[str] = []
+    unreadable: list[str] = [HIDDEN] if HIDDEN in fields else []
     defaults = look("defaults")
     if defaults is not None and not isinstance(defaults, dict):
         unreadable.append("defaults")
@@ -226,7 +290,12 @@ def _arch(name: str, label: str, chunk: str, constants: dict) -> ModelArch:
         readable[key] = pair
         if _holds_unknown(pair[0]):
             unreadable.append(key)
+    path = readable.get(MODEL_PATH, [None])[0]
+    if not (isinstance(path, str) and path.strip()) and MODEL_PATH not in unreadable:
+        unreadable.append(MODEL_PATH)
     group, gate = look("group"), look("gateUrl")
+    if gate is UNKNOWN:
+        unreadable.append("gateUrl")
     return ModelArch(
         name=name,
         label=label,
@@ -249,10 +318,13 @@ def parse_model_archs(payload: dict) -> dict[str, ModelArch]:
         if not isinstance(code, str):
             continue
         constants = _constants(code)
-        starts = list(_ENTRY.finditer(code))
-        ends = [m.start() for m in starts[1:]] + [len(code)]
-        for m, end in zip(starts, ends, strict=True):
-            archs[m[1]] = _arch(m[1], m[2], code[m.start() : end], constants)
+        objects = _objects(code)
+        for m in _ENTRY.finditer(code):
+            # Inner objects come first, so the first one around the name is the entry.
+            around = (o for o in objects if o[0] < m.start() < o[1])
+            start, end = next(around, (0, 0))
+            fields = _fields(code, start, end, constants) if end else {HIDDEN: UNKNOWN}
+            archs[m[1]] = _arch(m[1], m[2], fields)
     return archs
 
 
@@ -336,8 +408,24 @@ def apply_model(process: dict, archs: dict[str, ModelArch], name: str) -> None:
 # The tool
 
 
-def can_plan(arch: ModelArch) -> bool:
-    return arch.group == "image" and not arch.unreadable
+def preset_process(archs: dict[str, ModelArch], name: str) -> dict:
+    """The form's first process after this image model was chosen in it, or a Problem."""
+    if name not in archs:
+        raise Problem("Unknown model. Take a name from list_models.")
+    if archs[name].group != "image":
+        raise Problem(NOT_IMAGE)
+    process = default_job_config()["config"]["process"][0]
+    apply_model(process, archs, name)
+    if not process["model"].get("name_or_path"):
+        raise Problem(CANNOT_READ)
+    return process
+
+
+def can_plan(archs: dict[str, ModelArch], name: str) -> bool:
+    try:
+        return bool(preset_process(archs, name))
+    except Problem:
+        return False
 
 
 class Models:
@@ -366,7 +454,7 @@ class Models:
                     "label": a.label,
                     "group": a.group,
                     "gated": a.gate_url is not None,
-                    "can_plan": can_plan(a),
+                    "can_plan": can_plan(archs, a.name),
                     "unreadable": a.unreadable,
                 }
                 for a in sorted(shown, key=lambda a: a.label.casefold())

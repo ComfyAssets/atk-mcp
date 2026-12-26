@@ -51,19 +51,69 @@ def test_values_that_only_code_can_give_are_named():
     ],
 )
 def test_no_unreadable_value_passes_silently(value):
-    found = parse_model_archs(presets.one(f'{{ "{PROCESS}train.x": {value} }}'))["m"]
+    found = parse_model_archs(presets.one(f'"{PROCESS}train.x": {value}'))["m"]
     assert found.unreadable
 
 
 @pytest.mark.parametrize("key", ["meta.name", PROCESS + "sample.samples[0].seed"])
 def test_a_key_in_an_unknown_place_is_unreadable(key):
-    found = parse_model_archs(presets.one(f'{{ "{key}": [1, 2] }}'))["m"]
+    found = parse_model_archs(presets.one(f'"{key}": [1, 2]'))["m"]
     assert found.unreadable == [key]
 
 
 def test_constants_of_the_module_are_followed():
-    found = parse_model_archs(presets.one(f'{{ "{PROCESS}train.x": [RATE, 1] }}'))["m"]
-    assert found.defaults == {PROCESS + "train.x": [0.5, 1]}
+    found = parse_model_archs(presets.one(f'"{PROCESS}train.x": [RATE, 1]'))["m"]
+    assert found.defaults[PROCESS + "train.x"] == [0.5, 1]
+
+
+MODEL_PATH = presets.MODEL_PATH
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        "...base",
+        f"...base, defaults: {{ {MODEL_PATH} }}",  # base may still bring sections
+        "defaults",
+        "[KEY]: {}",
+        "get defaults() { return {}; }",
+        "defaults() {}",
+        "defaults: makeDefaults()",
+        f"defaults: {{ ...base, {MODEL_PATH} }}",
+        "defaults: {}",
+        "controls: []",
+        'defaults: { "config.process[0].model.name_or_path": ["", ""] }',
+        'defaults: { "config.process[0].model.name_or_path": [PATHS.m, ""] }',
+        'defaults: { "config.process[0].model.name_or_path": ["a" + B, ""] }',
+        f"defaults: {{ {MODEL_PATH} }}, additionalSections: SECTIONS",
+    ],
+)
+def test_a_preset_that_is_not_plain_is_never_planned(lab, fields):
+    answer = presets.entry(fields)
+    assert parse_model_archs(answer)["m"].unreadable
+    lab.fake.archs = answer["modules"]
+    listed = {m["model"]: m for m in lab.workbench.list_models()["models"]}
+    assert not listed["m"]["can_plan"]
+    with pytest.raises(Problem, match="Set up one job"):
+        lab.plan_new(model="m")
+
+
+def test_quoted_keys_are_read(lab):
+    lab.fake.archs = presets.entry(f'"defaults": {{ {MODEL_PATH} }}')["modules"]
+    listed = {m["model"]: m for m in lab.workbench.list_models()["models"]}
+    assert listed["m"]["can_plan"]
+    assert lab.plan_new(model="m")["plan_id"]
+
+
+def test_the_defaults_of_the_next_entry_are_not_borrowed():
+    following = f'}}, {{ "name": "n", "label": "N", defaults: {{ {MODEL_PATH} }}'
+    found = parse_model_archs(presets.entry(f"isVideoModel: false {following}"))["m"]
+    assert found.defaults == {} and found.unreadable
+
+
+def test_the_list_agrees_when_the_forms_first_model_is_missing(lab):
+    lab.fake.archs = presets.payload(presets.HEAD + presets.OTHERS)["modules"]
+    assert not any(m["can_plan"] for m in lab.workbench.list_models()["models"])
 
 
 def test_a_later_module_replaces_a_preset():

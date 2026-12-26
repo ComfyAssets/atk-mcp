@@ -1,6 +1,7 @@
 """plan_new_training: a complete config for a new job, checked and described, not sent."""
 
 import copy
+import json
 import math
 import re
 import sys
@@ -13,14 +14,16 @@ from . import outputs
 from .base_job import process_to_copy, without_person
 from .changes import change, differences
 from .client import Problem, check_gpu_ids
-from .datasets import DatasetHandle, holds
+from .datasets import DatasetHandle, named, prompt_holds
 from .jobs import JobHandle
-from .models import ModelArch, apply_model, parse_model_archs
+from .models import MODEL_PATH, ModelArch, parse_model_archs, preset_process
 from .recipe import number, recipe, section
 from .store import digest
 from .template import UI_DATABASE, default_job_config
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+# replace_env_vars_in_string in AI Toolkit's toolkit/config.py.
+PLACEHOLDER = re.compile(r"\$\{([^}]+)\}")
 CONTINUES = (
     "The output folder of this name already exists, and AI Toolkit would continue from the files"
     " in it. Choose another name."
@@ -44,6 +47,17 @@ def check_words(name: str, trigger: str | None, prompts: list[str]) -> None:
         )
     if not prompts or not all(p.strip() for p in prompts):
         raise Problem("Give at least one sample prompt, and no empty one.")
+
+
+def refuse_placeholders(config: dict) -> None:
+    """The trainer replaces ${NAME} by a variable of its environment, which holds a token, and
+    prints the config into its log. It searches the whole file, so this does too.
+    """
+    if PLACEHOLDER.search(json.dumps(config, ensure_ascii=False, indent=2)):
+        raise Problem(
+            "The config holds a dollar sign with an opening brace, which AI Toolkit replaces by a"
+            " value of its environment. Remove it from the words, settings, folders or old job."
+        )
 
 
 def counted(process: dict, part: str, name: str) -> int:
@@ -106,7 +120,7 @@ def gate_warnings(process: dict, archs: dict | None, token: bool) -> list[str]:
     arch: ModelArch | None = archs.get(model.get("arch"))
     if arch is None or not arch.gate_url:
         return []
-    preset = arch.defaults.get("config.process[0].model.name_or_path")
+    preset = arch.defaults.get(MODEL_PATH)
     if preset and preset[0] != model.get("name_or_path"):
         return []  # a copy from elsewhere
     return [
@@ -119,6 +133,10 @@ def warnings(process: dict, counts: dict, with_trigger: list[bool]) -> list[str]
     if missing := counts["without_caption"]:
         found.append(
             f"{missing} of {counts['pictures']} pictures are without a caption."
+        )
+    if linked := counts["linked_folders"]:
+        found.append(
+            f"{linked} linked sub-folders were left out: the trainer does not read them."
         )
     if trigger and (
         missing := counts["with_caption"] - counts["captions_with_trigger"]
@@ -150,7 +168,7 @@ class NewTraining:
         changes: Changes | None = None,
         gpu_ids: str = "0",
     ) -> dict:
-        """Plan a new LoRA training: check it, store it for 15 minutes and return a plan_id. Nothing is created or started. Give exactly one starting point: from_job copies the recipe of an old job without its dataset, trigger and prompts (dropped lists what was left out; technical dataset settings such as resolution stay), and model takes a preset from list_models. trigger is the word that calls the subject, or null. prompts are the sample prompts; include one without the trigger, to see bleed. changes sets existing settings by path, for example {"train.lr": 0.0002, "datasets.resolution": [1024]}; folders, the model and what the plan sets itself cannot be changed. Every checkpoint is kept and samples start at step 0. settings lists what differs from the starting point, without private text. Show the person the settings, the counts and the warnings before running the plan."""
+        """Plan a new LoRA training: check it, store it for 15 minutes and return a plan_id. Nothing is created or started. Give exactly one starting point: from_job copies the recipe of an old job without its dataset, trigger and prompts (dropped lists what was left out; technical dataset settings such as resolution stay), and model takes a preset from list_models. trigger is the word that calls the subject, or null. prompts are the sample prompts; include one without the trigger, to see bleed. changes sets existing settings by path, for example {"train.lr": 0.0002, "datasets.resolution": [1024]}; folders, the model and what the plan sets itself cannot be changed. Every checkpoint is kept and samples start at step 0. settings lists what differs from the starting point; of prompts and other free text it gives only the length. Show the person the settings, the counts and the warnings before running the plan."""
         if (from_job is None) == (model is None):
             raise Problem("Give exactly one starting point: from_job or model.")
         check_words(name, trigger, prompts)
@@ -170,8 +188,10 @@ class NewTraining:
         complete(process, folders, folder, trigger, prompts)
         config = default_job_config()
         config["config"] = {"name": name, "process": [process]}
+        refuse_placeholders(config)
         binding = self.create_binding(name, config, dataset)
-        counts, with_trigger = binding["counts"], [holds(p, trigger) for p in prompts]
+        counts = binding["counts"]
+        with_trigger = [prompt_holds(p, trigger, name) for p in prompts]
         if not counts["pictures"]:
             raise Problem("This dataset has no pictures.")
         head = {"operation": "create", "name": name, "gpu_ids": gpu_ids}
@@ -205,7 +225,8 @@ class NewTraining:
         process = config["config"]["process"][0]
         extension = process["datasets"][0].get("caption_ext") or "txt"
         folder = self._dataset_folder(dataset)
-        counts = self._count(folder, extension, process["trigger_word"])
+        trigger = process["trigger_word"]
+        counts = self._count(folder, extension, trigger and named(trigger, name))
         return {
             "address": self.client.url,
             "name": name,
@@ -222,7 +243,7 @@ class NewTraining:
         """The process to start from, what was dropped from it, and the presets if readable."""
         if from_job is None:
             archs = self._presets()
-            return self._preset(archs, model), [], archs
+            return preset_process(archs, model), [], archs
         old = process_to_copy(self._row(from_job))
         process, dropped = without_person(old)
         try:
@@ -233,15 +254,3 @@ class NewTraining:
 
     def _presets(self) -> dict[str, ModelArch]:
         return parse_model_archs(self.client.read("/api/model_archs"))
-
-    def _preset(self, archs: dict[str, ModelArch], model: Any) -> dict:
-        if model not in archs:
-            raise Problem("Unknown model. Take a name from list_models.")
-        if archs[model].group != "image":
-            raise Problem(
-                "Only presets of the group image can be planned. For another model set up one"
-                " job in the web UI and give it as from_job."
-            )
-        process = default_job_config()["config"]["process"][0]
-        apply_model(process, archs, model)
-        return process

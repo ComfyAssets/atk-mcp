@@ -20,8 +20,14 @@ LEFT_INSIDE = {
     "save": ("hf_repo_id", "hf_private"),
     "train": ("start_step",),
 }
-# Free text that may name the old person.
-TEXTS = {("train", "diff_output_preservation_class"): "person", ("sample", "neg"): ""}
+# The user's own prompts, and what the trainer uses without them.
+PROMPTS = {
+    ("train", "negative_prompt"): None,
+    ("train", "unconditional_prompt"): "",
+    ("sample", "neg"): "",
+}
+TRAINER_SAMPLE_EVERY = 100  # SampleConfig, for a config that does not say it
+CLASS = "diff_output_preservation_class"
 # Of a dataset only what says how pictures are used, never which ones or with what words.
 DATASET = frozenset(
     {"caption_ext", "caption_dropout_rate", "cache_latents", "cache_latents_to_disk"}
@@ -61,13 +67,20 @@ def process_to_copy(row: dict) -> dict:
 
 
 def migrate(process: dict) -> None:
-    """What the UI does when it opens an old job (migrateJobConfig in jobConfig.ts)."""
+    """What the UI does when it opens an old job (migrateJobConfig in jobConfig.ts).
+
+    The sample schedule that the trainer would assume is written down too.
+    """
     if process.get("type") == "ui_trainer":
         process["type"] = "diffusion_trainer"
     model = process["model"]
     if "auto_memory" in model:
         model["layer_offloading"] = model.pop("auto_memory") or False
     process.setdefault("logging", {"log_every": 1, "use_ui_logger": True})
+    sample = process["sample"]
+    sample.setdefault("sample_every", TRAINER_SAMPLE_EVERY)
+    if sample.get("sample_start_step") is None:
+        sample["sample_start_step"] = 0  # the form shows 0, and null stops the trainer
 
 
 def refuse_extras(process: dict) -> None:
@@ -79,6 +92,10 @@ def refuse_extras(process: dict) -> None:
     controlled = any(k.startswith("ctrl_img") and s[k] for s in samples for k in s)
     if controlled or any(datasets[0].get(k) for k in OTHER_PICTURES):
         raise Problem("A job with control pictures or masks cannot be copied.")
+    if not isinstance(process.get("network"), dict):
+        raise Problem(
+            "This job trains the whole model. Only LoRA trainings can be planned."
+        )
     network, model = section(process, "network"), process["model"]
     if network.get("pretrained_lora_path") or model.get("lora_path"):
         raise Problem("This job starts from another LoRA, so it cannot be copied.")
@@ -97,11 +114,13 @@ def without_person(old: dict) -> tuple[dict, list[str]]:
         dropped += [f"{name}.{key}" for key in keys if key in inside]
         for key in keys:
             inside.pop(key, None)
-    trigger = old.get("trigger_word")
-    for (name, key), default in TEXTS.items():
-        if names(section(process, name).get(key), trigger):
-            process[name][key] = default
+    for (name, key), empty in PROMPTS.items():
+        if section(process, name).get(key):
+            process[name][key] = empty
             dropped.append(f"{name}.{key}")
+    if names(process["train"].get(CLASS), old.get("trigger_word")):
+        process["train"][CLASS] = "person"
+        dropped.append(f"train.{CLASS}")
     dataset = process["datasets"][0]
     process["datasets"] = [{k: v for k, v in dataset.items() if k in DATASET}]
     process["trigger_word"] = None

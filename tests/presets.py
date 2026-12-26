@@ -63,7 +63,15 @@ def payload(code: str = HEAD + START_MODEL + OTHERS, *more: str) -> dict:
     return {"modules": [{"id": "x", "code": c} for c in (code, *more)], "errors": []}
 
 
-def one(defaults: str) -> dict:
-    """An answer with one image preset that has these defaults."""
-    entry = f'{{ name: "m", label: "M", group: "image", defaults: {defaults} }}'
-    return payload(f"const RATE = 0.5;\nconst AI_TOOLKIT_UI_MODELS = [{entry}];")
+MODEL_PATH = '"config.process[0].model.name_or_path": ["invented/m", ""]'
+
+
+def one(more: str) -> dict:
+    """An answer with one image preset that has a model path and these defaults."""
+    return entry(f"defaults: {{ {MODEL_PATH}, {more} }}")
+
+
+def entry(fields: str) -> dict:
+    """An answer with the form's first model and an image preset "m" with these fields."""
+    mine = f'const mine = [{{ name: "m", label: "M", group: "image", {fields} }}];'
+    return payload(HEAD + START_MODEL + "];", f"const RATE = 0.5;\n{mine}")

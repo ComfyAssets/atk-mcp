@@ -59,19 +59,40 @@ def test_traces_of_the_old_job_are_dropped_and_named(lab):
         first_sample={"samples": [{"prompt": "oldtrigger"}]},
         logging={"log_every": 1, "use_wandb": True, "run_name": "oldtrigger"},
         save={"hf_repo_id": "someone/oldtrigger", "push_to_hub": True},
-        train={"start_step": 500, "diff_output_preservation_class": "oldtrigger dog"},
-        sample={"neg": "Oldtrigger, blurry", "prompts": ["oldtrigger"]},
+        train={
+            "start_step": 500,
+            "diff_output_preservation_class": "oldtrigger dog",
+            "negative_prompt": "the old person",
+            "unconditional_prompt": "the old person",
+        },
+        sample={"neg": "the old person", "prompts": ["oldtrigger"]},
     )
     got = lab.plan_new(from_job=lab.done_job)
     process = stored_process(lab, got)
     assert "oldtrigger" not in json.dumps(process).lower()
+    assert "the old person" not in json.dumps(process)
     assert process["save"]["push_to_hub"] is False
     assert process["logging"] == {"log_every": 1}
     assert set(got["dropped"][3:]) == {
         *("name", "log_dir", "first_sample", "logging.use_wandb", "logging.run_name"),
         *("save.hf_repo_id", "train.start_step", "sample.neg"),
         "train.diff_output_preservation_class",
+        "train.negative_prompt",
+        "train.unconditional_prompt",
     }
+
+
+def test_dropped_words_can_be_given_again(lab):
+    old = {"negative_prompt": "old", "unconditional_prompt": "old"}
+    lab.configure("j1", train=old, sample={"neg": "old"})
+    new = {
+        "train.negative_prompt": "blurry",
+        "train.unconditional_prompt": "a picture",
+        "sample.neg": "blurry",
+    }
+    process = stored_process(lab, lab.plan_new(from_job=lab.done_job, changes=new))
+    assert process["train"]["negative_prompt"] == process["sample"]["neg"] == "blurry"
+    assert process["train"]["unconditional_prompt"] == "a picture"
 
 
 @pytest.mark.parametrize(
@@ -87,6 +108,7 @@ def test_traces_of_the_old_job_are_dropped_and_named(lab):
         {"model": {"lora_path": "/x.safetensors"}},
         {"adapter": {"type": "ip"}},
         {"type": "concept_slider"},
+        {"network": None},  # the trainer would train the whole model
         {"train": {"steps": None}},
         {"save": {"save_every": 0}},
     ],
@@ -287,6 +309,101 @@ def test_no_text_or_path_of_the_caller_comes_back(lab):
         assert private not in text
 
 
+def test_free_text_settings_come_back_as_their_length(lab):
+    lab.configure(
+        "j1",
+        train={"diff_output_preservation_class": "person", "negative_prompt": ""},
+        sample={"neg": ""},
+    )
+    changes = {
+        "sample.neg": "blurry",
+        "train.negative_prompt": "grainy",
+        "train.diff_output_preservation_class": "sailor",
+    }
+    got = lab.plan_new(from_job=lab.done_job, changes=changes)
+    for path, value in changes.items():
+        assert got["settings"][path] == {"text_length": 6}
+        assert value not in json.dumps(got)
+
+
+PLACEHOLDER = "${INVENTED_NAME}"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"trigger": PLACEHOLDER},
+        {"prompts": [f"a {PLACEHOLDER} b"]},
+        {"prompts": ["an open ${INVENTED_NAME"]},  # a later brace of the file closes it
+        {"changes": {"train.optimizer": PLACEHOLDER}},
+    ],
+)
+def test_a_placeholder_for_the_environment_is_refused(lab, args):
+    with pytest.raises(Problem, match="environment") as caught:
+        lab.plan_new(from_job=lab.done_job, **args)
+    assert "INVENTED" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        {"model": {"vae_path": PLACEHOLDER}},
+        {"network": {"network_kwargs": {PLACEHOLDER: [1]}}},
+    ],
+)
+def test_a_placeholder_in_an_old_job_is_refused(lab, parts):
+    lab.configure("j1", **parts)
+    with pytest.raises(Problem, match="environment"):
+        lab.plan_new(from_job=lab.done_job)
+
+
+def test_a_placeholder_in_a_dataset_name_is_refused(lab):
+    named = lab.dataset(PLACEHOLDER, {"a": "zetxil"})
+    with pytest.raises(Problem, match="environment"):
+        lab.plan_new(from_job=lab.done_job, dataset=named)
+
+
+def test_other_dollar_signs_are_fine(lab):
+    assert lab.plan_new(from_job=lab.done_job, prompts=["$5 {a} ${}", "$ {b}"])
+
+
+def test_the_trainers_sampling_defaults_are_written_down(lab):
+    got = lab.plan_new(from_job=lab.done_job)  # its config has no schedule
+    sample = stored_process(lab, got)["sample"]
+    assert (sample["sample_every"], sample["sample_start_step"]) == (100, 0)
+    assert got["expected"]["samples"] == 2 * 11  # 0, 100, ..., 900 and the end
+
+
+def test_an_empty_sampling_schedule(lab):
+    lab.configure("j1", sample={"sample_every": None, "sample_start_step": None})
+    got = lab.plan_new(from_job=lab.done_job)
+    sample = stored_process(lab, got)["sample"]
+    assert (sample["sample_every"], sample["sample_start_step"]) == (None, 0)
+    assert got["expected"]["samples"] == 4  # only the start and the end
+
+
+@pytest.mark.parametrize(
+    ("name", "trigger", "held"),
+    [
+        ("fresh", "zetxil", False),
+        ("zetxil-v2", "zetxil", True),
+        ("fresh", "[name]", True),
+    ],
+)
+def test_name_in_a_prompt_is_the_jobs_name(lab, name, trigger, held):
+    prompts = ["[name] at sea"]
+    got = lab.plan_new(
+        name=name, from_job=lab.done_job, trigger=trigger, prompts=prompts
+    )
+    assert got["prompts"]["with_trigger"] == [held]
+
+
+def test_name_in_a_caption_is_the_trigger(lab):
+    named = lab.dataset("named", {"a": "[name] at sea"})
+    got = lab.plan_new(from_job=lab.done_job, dataset=named)
+    assert got["dataset"]["captions_with_trigger"] == 1
+
+
 def test_the_numbers_of_files_to_expect(lab):
     lab.configure("j1", sample={"sample_every": 250})
     got = lab.plan_new(from_job=lab.done_job)  # 1000 steps, 2 prompts
@@ -313,6 +430,7 @@ def test_caption_problems_are_counted(lab):
         "other_files": 0,
         "with_caption": 3,
         "without_caption": 1,
+        "linked_folders": 0,
         "captions_with_trigger": 2,
     }
     assert [w.split(" ", 1)[0] for w in got["warnings"]] == ["1", "1"]
