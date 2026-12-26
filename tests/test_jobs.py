@@ -48,6 +48,20 @@ def test_the_planned_steps_come_from_the_config_when_the_row_has_none(lab):
     assert lab.workbench.list_jobs()["jobs"][0]["total_steps"] == 1000
 
 
+def test_an_extended_job_shows_the_steps_of_its_config(lab):
+    """The row keeps the old number when a job is extended; the trainer follows the config."""
+    lab.set("j1", step=4500, total_steps=3000)
+    lab.configure("j1", train={"steps": 4500})
+    assert lab.workbench.list_jobs()["jobs"][0]["total_steps"] == 4500
+    assert lab.workbench.get_job(lab.done_job)["total_steps"] == 4500
+
+
+def test_the_row_gives_the_steps_when_the_config_has_none(lab):
+    lab.set("j1", total_steps=12)  # a caption job: the number of its files
+    lab.configure("j1", train={"steps": None})
+    assert lab.workbench.list_jobs()["jobs"][0]["total_steps"] == 12
+
+
 def test_stopped_but_still_running_is_visible(lab):
     lab.set("j1", status="stopped", pid=os.getpid())
     item = lab.workbench.list_jobs()["jobs"][0]

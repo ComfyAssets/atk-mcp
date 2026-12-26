@@ -12,10 +12,10 @@ from .history import PageCursor, PageSize
 from .recipe import (
     config_of,
     family,
-    planned_steps,
     private_text,
     process_of,
     recipe,
+    total_steps,
     word,
 )
 from .training_log import Log, events, loss_trend, read_log, written_steps
@@ -144,17 +144,15 @@ class Jobs:
         return read_log(self.client.read(f"/api/jobs/{row['id']}/log"))
 
     def _summary(self, row: dict) -> dict:
-        process, total = process_of(row), row.get("total_steps")
         return {
             "job": self.job_handle(row.get("id")),
             "name": row.get("name"),
             "type": word(row.get("job_type")),
             "state": row.get("status"),
             "gpu_ids": row.get("gpu_ids"),
-            "family": family(process),
+            "family": family(process_of(row)),
             "step": row.get("step"),
-            # The UI has a column for it and does not fill it.
-            "total_steps": planned_steps(process) if total is None else total,
+            "total_steps": total_steps(row),
             "process_alive": outputs.alive(row.get("pid")),
             "created": row.get("created_at"),
         }

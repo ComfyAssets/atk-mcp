@@ -6,7 +6,7 @@ ATK MCP is a local [MCP](https://modelcontextprotocol.io) server. It runs on the
 
 **Nothing runs until you allow it.** A new installation can only look and plan. You switch on each kind of work yourself.
 
-> **Version 0.1 is not released yet.** It has been tested with a synthetic AI Toolkit only, never with a real one. [What has been verified](docs/verification.md) has the details.
+> **Version 0.1 is not released yet.** It has been used with one real AI Toolkit on Linux, for one short training, and not yet from a real AI client. [What has been verified](docs/verification.md) has the details.
 
 ## Quick start
 

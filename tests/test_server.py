@@ -157,6 +157,8 @@ def test_status_shows_the_gpus_and_the_jobs_that_are_active(lab, monkeypatch):
     monkeypatch.setenv("ATK_ENABLE", "train_stop,train_save,nonsense")
     lab.job("j2", "ada", status="running", step=12, total_steps=500)
     lab.job("j3", "bea", status="queued", total_steps=700)
+    lab.configure("j2", train={"steps": 900})  # extended: the row keeps the old number
+    lab.configure("j3", train={"steps": None})
     got = lab.workbench.get_status()
     assert got["reachable"] is True and got["problems"] == []
     assert got["grants"] == ["train_save", "train_stop"]
@@ -186,7 +188,7 @@ def test_status_shows_the_gpus_and_the_jobs_that_are_active(lab, monkeypatch):
             "state": "running",
             "gpu_ids": "0",
             "step": 12,
-            "total_steps": 500,
+            "total_steps": 900,
         },
     ]
 

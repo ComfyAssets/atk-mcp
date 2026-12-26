@@ -53,11 +53,13 @@ What a tool returns goes to your AI client, and usually to the company that runs
 
 **State and process.** `state` is what AI Toolkit's web UI says. **“Stopped” can come too early:** AI Toolkit writes it as soon as it has asked the training to stop, and the training can need some time to end. `process_alive` says whether a process with the job's number still exists on this computer. After a job has ended, another program can get the same number. `process_alive` is then true for a job that is really over.
 
+**Steps.** `total_steps` comes from the job's config, which the trainer follows. For a job that was extended, AI Toolkit's web UI can still show the old number.
+
 **Loss.** The loss does not measure how much a picture looks like your subject. Use the samples to choose a checkpoint.
 
 **Log counts** are lines, not accidents: one crash can give several. Only the last run is counted, and only the last 5 MiB of a long log.
 
-**Samples.** `view_samples` shows at most 24 pictures, in one grid. Without a choice it shows four steps, spread over the training, and the first four prompts. **You judge them by eye: version 0.1 gives no scores.** Compare pictures of the same prompt number. `baseline_step` is 0 when a picture from before the training is in the grid. `matched` is normally `null`, because AI Toolkit does not write down the prompt beside each picture. Video, sound and text samples are not shown. A full grid can be a large picture of several MB, and we have not tried yet whether every client accepts it.
+**Samples.** `view_samples` shows at most 24 pictures, in one grid. Without a choice it shows four steps, spread over the training, and the first four prompts. **You judge them by eye: version 0.1 gives no scores.** Compare pictures of the same prompt number. `baseline_step` is 0 when a picture from before the training is in the grid. `matched` is normally `null`, because AI Toolkit does not write down the prompt beside each picture. Video, sound and text samples are not shown. A full grid can be a large picture: 2.0 to 3.8 MB in our live check. We have not tried yet whether every client accepts it.
 
 If a job was trained again into the same folder, old and new samples can be mixed. `problems` warns when the times of the files show it.
 
@@ -149,7 +151,7 @@ While a save or sample request waits, a stop of the **same** job is `busy`, for 
 
 - ATK MCP must run on **the same computer** as AI Toolkit, and it uses only a loopback address such as `127.0.0.1`. AI Toolkit must not run in a container that sees other paths.
 - **Linux and macOS.** Windows is untested.
-- It was written from the source of AI Toolkit 0.14.6. Other versions can behave differently.
+- It was written from the source of AI Toolkit 0.14.6 and [used live](verification.md) with that version only. Other versions can behave differently.
 - The training folder and the datasets folder in AI Toolkit's settings must exist and have absolute paths. See [a new AI Toolkit](install.md#a-new-ai-toolkit).
 - A job's output folder that is a link is not used.
 - An answer from AI Toolkit larger than 32 MiB is refused. For a very long training, `get_job` can then have no loss.

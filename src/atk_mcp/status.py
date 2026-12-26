@@ -5,6 +5,7 @@ from typing import Any
 
 from .client import NeedsToken, Problem
 from .grants import enabled
+from .recipe import total_steps
 
 READ_TIMEOUT = 10  # seconds per request: a status must not hang on a UI that hangs
 
@@ -96,5 +97,5 @@ class Status:
             "state": job.get("status"),
             "gpu_ids": job.get("gpu_ids"),
             "step": job.get("step"),
-            "total_steps": job.get("total_steps"),
+            "total_steps": total_steps(job),
         }

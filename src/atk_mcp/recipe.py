@@ -50,6 +50,12 @@ def planned_steps(process: dict) -> int | float | None:
     return number(section(process, "train").get("steps"))
 
 
+def total_steps(row: dict) -> int | float | None:
+    """The steps a job will reach. The trainer follows the config; the row can be out of date."""
+    planned = planned_steps(process_of(row))
+    return row.get("total_steps") if planned is None else planned
+
+
 def network(process: dict) -> dict | None:
     found = section(process, "network")
     if not found:

@@ -25,4 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `list_experiments`: the plans that were run, newest first.
 - `atk-mcp doctor` checks the settings, the grants, the state folder, AI Toolkit, the token and the folders. It changes nothing.
 - Documentation: a quick start, an installation guide, a client guide, a tool reference and a page that says what was verified.
+- First live checks with a real AI Toolkit 0.14.6 on Linux, with one short training. `docs/verification.md` has the results.
 - `scripts/run_tests.py` runs the tests in parallel. `scripts/check_package.py` builds the package, checks its files, installs it outside the checkout and starts it.
+
+### Fixed
+
+- `list_jobs`, `get_job` and `get_status` take `total_steps` from the job's config. A job that was extended and resumed showed its old number.

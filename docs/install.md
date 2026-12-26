@@ -2,7 +2,7 @@
 
 You need Python 3.11 or newer, AI Toolkit's web UI on the same computer, and [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io). No GPU packages are installed.
 
-ATK MCP is made for Linux and macOS. Windows is untested, and `doctor` says so there. So far only the offline tests have run, on Linux: see [what has been verified](verification.md).
+ATK MCP is made for Linux and macOS. Windows is untested, and `doctor` says so there. So far it was tested on Linux only: see [what has been verified](verification.md).
 
 > **Never install `atk-mcp` by its bare name.** The project is private and has no public package. Anyone could register that name. Always give the repository's address with a commit, or a file.
 
