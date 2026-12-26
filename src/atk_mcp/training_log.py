@@ -95,18 +95,20 @@ def read_since(data: Any) -> list[str]:
 
 
 def optimizer_saved(lines: list[str], step: int) -> bool | None:
-    """Whether the save at this step wrote its optimizer. None while the log does not say."""
-    result = saving = None
+    """Whether the save at this step wrote its optimizer. None while the log does not say.
+
+    Any failure counts, wherever it stands: all saves write the same optimizer.pt, and the final
+    save of a run follows without a step of its own.
+    """
+    if any(OPTIMIZER_LOST.search(line) for line in lines):
+        return False
+    saving = None
     for line in lines:
         if started := SAVING.search(line):
             saving = int(started[1])
-            result = None if saving == step else result
-        elif saving == step and result is None:
-            if OPTIMIZER_SAVED.search(line):
-                result = True
-            elif OPTIMIZER_LOST.search(line):
-                result = False
-    return result
+        elif saving == step and OPTIMIZER_SAVED.search(line):
+            return True
+    return None
 
 
 def loss_trend(data: Any) -> dict | None:

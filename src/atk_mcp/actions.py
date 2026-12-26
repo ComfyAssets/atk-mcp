@@ -314,7 +314,10 @@ class JobActions:
             if not new or now.get("save_now") or now.get("info") == SAVING:
                 last[0] = None
                 return None
-            # It trains on when that last write fails, and half a file can be left.
+            optimizer = mark(folder / "optimizer.pt")
+            written = optimizer != old_optimizer and optimizer[1]
+            # It trains on when that last write fails, and half a file can be left. The log is
+            # read last, right before a stop.
             logged = optimizer_saved(
                 read_since(self.client.read(log, offset=end)), max(new)
             )
@@ -323,8 +326,6 @@ class JobActions:
                     "The trainer saved the weights and could not save its optimizer. Check the"
                     " free disk space."
                 )
-            optimizer = mark(folder / "optimizer.pt")
-            written = optimizer != old_optimizer and optimizer[1]
             seen = (saves, optimizer) if written and logged else None
             same, last[0] = seen is not None and seen == last[0], seen
             return max(new) if same else None

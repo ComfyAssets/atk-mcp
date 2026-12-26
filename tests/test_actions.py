@@ -393,7 +393,7 @@ def test_no_save_means_no_stop(lab, grant):
     assert lab.fake.acts == ["/api/jobs/j1/save_now"]
 
 
-@pytest.mark.parametrize("optimizer", ["refused", "cut"])
+@pytest.mark.parametrize("optimizer", ["refused", "cut", "lost_at_end"])
 @pytest.mark.parametrize("action", ["stop", "save_now"])
 def test_a_failed_optimizer_write_is_no_save(lab, grant, action, optimizer):
     """The trainer logs it and trains on. A cut write leaves a new file that looks finished."""
@@ -429,6 +429,17 @@ def test_the_optimizer_of_another_save_confirms_nothing(lab, grant):
     add_to_log(lab, "Saving at step 612\nSaved optimizer to /old/optimizer.pt\n")
     plan = lab.plan_action("stop")
     late = "Saving at step 600\nSaved optimizer to /invented/optimizer.pt\n"
+    lab.fake.on_act = lambda path: add_to_log(lab, late)
+    assert lab.run(plan)["state"] == "partial"
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+
+
+def test_a_failure_of_another_save_blocks_the_stop_too(lab, grant):
+    """Wherever it stands: the trainer has one optimizer.pt for all saves."""
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop")
+    late = "Saving at step 600\nCould not save optimizer\n"
     lab.fake.on_act = lambda path: add_to_log(lab, late)
     assert lab.run(plan)["state"] == "partial"
     assert lab.fake.acts == ["/api/jobs/j1/save_now"]

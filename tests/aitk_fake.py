@@ -78,6 +78,7 @@ class Trainer:
     # What becomes of optimizer.pt; the trainer goes on after a failed write. written, refused
     # (nothing is written) and cut (only the first chunk is) are what a disk can do. claimed and
     # empty log a success without a good file, and silent writes the file and logs nothing.
+    # lost_at_end is a good save, and then the final save of the run, whose write is cut.
     optimizer: str = "written"
     lingers: bool = False  # a stop does not end it
     writing: Iterator | None = None  # a save that is being written
@@ -212,7 +213,7 @@ class Fake:
         if optimizer in ("written", "cut", "silent"):
             state.write_bytes(b"half")
             yield "optimizer begun"
-        if optimizer in ("written", "silent"):
+        if optimizer in ("written", "silent", "lost_at_end"):
             state.write_bytes(b"all of it")
         if optimizer == "empty":
             state.write_bytes(b"")
@@ -220,6 +221,10 @@ class Fake:
             log("[Errno 28] No space left on device\nCould not save optimizer\n")
         elif optimizer != "silent":
             log(f"Saved optimizer to {state}\n")
+        if optimizer == "lost_at_end":
+            log(f"Saved checkpoint to {folder / job['name']}.safetensors\n")
+            state.write_bytes(b"half")
+            log("[Errno 28] No space left on device\nCould not save optimizer\n")
         job["info"] = "Training"
 
     # The server
