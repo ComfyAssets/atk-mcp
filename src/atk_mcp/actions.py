@@ -5,13 +5,14 @@ an act, in the worker. A check raises a Problem when the plan is void, and gives
 the plan has to wait.
 """
 
+import json
 from pathlib import Path
 from typing import Any, Literal
 
 from . import outputs
 from .client import ACTIVE, Client, Problem
 from .jobs import JobHandle, attempt
-from .new_training import refuse_leftover
+from .new_training import refuse_leftover, refuse_placeholders
 from .recipe import number, planned_steps, process_of, section
 from .resume import UNCERTAIN, Resume, mark, resume_of
 from .run_record import Run
@@ -31,7 +32,11 @@ IS_SAVING = "The trainer is writing a checkpoint, and a stop now would damage it
 UNBOUND = (
     "This plan will not be run, because a change of the checkpoint would go unnoticed."
 )
-NOT_RUN = "The job was queued, but the queue was not started."
+NOT_RUN = (
+    "The job was queued, and this server did not send the queue start. If its queue was already"
+    " running, the job may run now: check get_job and get_status."
+)
+NOT_STOPPED = " The job was not stopped."
 NOTES = {
     "start": "Nothing was sent. Running the plan queues the job and lets its queue run.",
     "save_now": "Nothing was sent. The trainer saves after its current step.",
@@ -65,6 +70,22 @@ def in_the_way(row: dict, rows: list[dict]) -> list[str]:
                 " to another program now."
             )
     return found
+
+
+def check_startable(row: dict, resume: Resume) -> None:
+    """Refuse a start that would load a foreign file or print a secret into the job's log."""
+    try:
+        refuse_placeholders(json.loads(row["job_config"]))
+    except (KeyError, TypeError, ValueError, RecursionError):
+        raise Problem(
+            "This job's config cannot be read, so it is not started."
+        ) from None
+    if resume.stray:
+        raise Problem(
+            f"AI Toolkit would continue from {resume.stray}, because it is the newest file whose"
+            " name starts with the job's name. It is not a checkpoint that this job saved. Move it"
+            " out of the job's folder, then plan again."
+        )
 
 
 def check_running(row: dict) -> None:
@@ -111,6 +132,7 @@ class JobActions:
             "gpu_ids": row.get("gpu_ids"),
         }
         if action == "start":
+            check_startable(row, resume)
             about = self._about_start(row, resume)
         else:
             check_running(row)
@@ -208,6 +230,7 @@ class JobActions:
             resume = resume_of(row, self.client.settings()["training"])
             if resume.mode is None:
                 raise Problem(f"{UNCERTAIN} {UNBOUND}")
+            check_startable(row, resume)
         if self._job_binding(row, body["operation"], resume) != body["binding"]:
             raise Problem(CHANGED)
         return row
@@ -255,7 +278,8 @@ class JobActions:
             self._do_save(run, row, "")
             return "The checkpoint is complete."
         if body["save_first"]:
-            self._do_save(run, row, " The job was not stopped.")
+            self._do_save(run, row, NOT_STOPPED)
+            self._look_before_stop(body)
         return self._do_stop(run, row)
 
     def _do_create(self, run: Run, body: dict) -> str:
@@ -340,6 +364,15 @@ class JobActions:
                 f" within 10 minutes.{otherwise} The trainer may still save."
             )
         run.record["result"]["saved_step"] = step
+
+    def _look_before_stop(self, body: dict) -> None:
+        """The save can take minutes, and the job may be another one or save again by now."""
+        try:
+            row, _ = self._look_at_running(body)
+        except Problem as exc:
+            raise Problem(f"The checkpoint is saved. {exc}{NOT_STOPPED}") from None
+        if row.get("info") == SAVING:
+            raise Problem(f"The checkpoint is saved. {IS_SAVING}{NOT_STOPPED}")
 
     def _saves(self, folder: Path, name: str) -> dict[tuple, int]:
         """The step of each step file, by a mark that changes when the file does."""

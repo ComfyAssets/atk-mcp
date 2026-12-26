@@ -1,6 +1,8 @@
 """Where a job would continue: the trainer loads the newest file in the job's folder."""
 
+import glob
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,14 +20,17 @@ UNREADABLE_FINAL = (
     "The step of the final file could not be read. The step shown is that of the newest step"
     " file, and the trainer may use the final file."
 )
+# get_latest_save_path passes over names with these parts, unless the job's own name has them.
+OTHER_KINDS = ("_LoRA", "_refiner", "_t2i", "_cn")
 
 
 @dataclass(frozen=True)
 class Resume:
     mode: str | None  # first, resume, or None when that cannot be known
     step: int | None
-    files: tuple  # the marks of all files of that checkpoint, to notice a change
+    files: tuple  # the marks of all files that the trainer loads, to notice a change
     warnings: tuple[str, ...] = ()
+    stray: str | None = None  # a file the trainer would load that is not the job's own
 
 
 def mark(path: Path) -> tuple:
@@ -64,18 +69,38 @@ def stored_step(path: Path) -> int | None:
     return step if type(step) is int and step >= 0 else None
 
 
+def candidates(folder: Path, row: dict) -> set[Path]:
+    """All that the trainer chooses the newest of: whatever starts with the job's name."""
+    process, name = process_of(row), row["name"]
+    # named_lora in BaseSDTrainProcess
+    if process.get("embedding") or section(process, "adapter").get("train"):
+        name += "_LoRA"
+    passed_over = [part for part in OTHER_KINDS if part not in name]
+    # It searches the whole path for these parts, and does not escape the name either.
+    found = glob.glob(os.path.join(folder, f"{name}*"))
+    return {Path(p) for p in found if not any(part in p for part in passed_over)}
+
+
 def resume_of(row: dict, training: Path) -> Resume:
     """What the trainer finds when this job starts now (get_latest_save_path)."""
     folder = outputs.folder(training, row.get("name"))
     if not writes_to(row, folder):
         return Resume(None, None, (), (UNCERTAIN,))
     fixed = number(section(process_of(row), "train").get("start_step"))
+    there = candidates(folder, row)
     found = sorted(
-        outputs.checkpoints(folder, row["name"]),
+        (c for c in outputs.checkpoints(folder, row["name"]) if c.path in there),
         key=lambda c: (created(c.path), c.final, c.step or 0),
     )
+    # The trainer loads it by its name alone, also without a checkpoint.
+    optimizer = mark(folder / "optimizer.pt")
+    others = there - {c.path for c in found}
+    stray = max(others, key=created, default=None)
+    if stray and found and created(stray) < created(found[-1].path):
+        stray = None
+    stray = stray and stray.name
     if not found:
-        return Resume("first", fixed or 0, ())
+        return Resume("first", fixed or 0, (optimizer,), stray=stray)
     newest, warnings = found[-1], ()
     step = newest.step
     if newest.final:
@@ -89,4 +114,5 @@ def resume_of(row: dict, training: Path) -> Resume:
     files = sorted(
         c.path for c in found if (c.step, c.final) == (newest.step, newest.final)
     )
-    return Resume("resume", step, tuple(mark(p) for p in files), warnings)
+    marks = (*(mark(p) for p in files), optimizer)
+    return Resume("resume", step, marks, warnings, stray)

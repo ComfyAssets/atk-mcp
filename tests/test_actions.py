@@ -129,7 +129,7 @@ def test_a_job_changed_between_the_requests_does_not_run_the_queue(lab, grant, c
     in_between(lab, changes[change])
     done = lab.run(plan)
     assert done["state"] == "partial" and "changed" in done["detail"]
-    assert "queue was not started" in done["detail"]
+    assert "did not send the queue start" in done["detail"]
     assert lab.fake.acts == START[:1]
 
 
@@ -228,6 +228,106 @@ def test_a_new_checkpoint_after_the_plan_is_refused(lab, grant):
     grant("train_start")
     plan = lab.plan_action("start")
     (lab.training / "mabel" / "mabel_000000900.safetensors").write_bytes(b"x")
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("path", ["model.name_or_path", "extra.token"])
+def test_a_start_with_a_placeholder_is_refused(lab, grant, path):
+    """The trainer would put its environment, with a token, into the job's log."""
+    grant("train_start", "train_stop")
+    plan = lab.plan_action("start")
+    lab.edit_config("j1", path, "${HF_TOKEN}")
+    with pytest.raises(Problem, match="dollar sign"):
+        lab.workbench.plan_job_action(lab.done_job, "start")
+    with pytest.raises(Problem, match="dollar sign"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+def test_a_placeholder_does_not_keep_a_job_from_being_stopped(lab, grant):
+    grant("train_stop")
+    lab.edit_config("j1", "model.name_or_path", "${HF_TOKEN}")
+    lab.running("j1", step=612, last_save=500)
+    assert lab.run(lab.plan_action("stop"))["state"] == "complete"
+
+
+STRAYS = ["mabel-backup.safetensors", "mabel_old.pt", "mabel_notes"]
+
+
+@pytest.mark.parametrize("stray", STRAYS)
+def test_a_newer_file_that_only_looks_like_the_jobs_own_is_refused(lab, grant, stray):
+    """The trainer loads the newest file whose name starts with the job's name."""
+    grant("train_start")
+    plan = lab.plan_action("start")
+    (lab.training / "mabel" / stray).write_bytes(b"x")
+    with pytest.raises(Problem, match=stray):
+        lab.workbench.run_experiment(plan)
+    with pytest.raises(Problem, match=stray):
+        lab.workbench.plan_job_action(lab.done_job, "start")
+    assert lab.fake.acts == []
+
+
+def test_a_stray_file_alone_is_what_the_trainer_would_load(lab):
+    lab.job("j2", name="new")
+    folder = lab.training / "new"
+    folder.mkdir()
+    (folder / "new-copy.safetensors").write_bytes(b"x")
+    with pytest.raises(Problem, match="new-copy"):
+        lab.workbench.plan_job_action(lab.workbench.job_handle("j2"), "start")
+
+
+def test_files_that_the_trainer_passes_over_do_not_block_a_start(lab, grant):
+    grant("train_start")
+    folder = lab.training / "mabel"
+    for name in ("mabel_refiner.safetensors", "mabel_t2i.pt", "other.safetensors"):
+        (folder / name).write_bytes(b"x")
+    (folder / "mabel_LoRA_000000900.safetensors").write_bytes(b"x")
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["from_step"] == 750
+    assert lab.run(got["plan_id"])["state"] == "complete"
+
+
+def test_a_job_with_an_embedding_continues_from_its_named_lora(lab):
+    lab.configure("j1", embedding={"trigger": "zetxil"})
+    folder = lab.training / "mabel"
+    (folder / "mabel_LoRA_000000900.safetensors").write_bytes(b"x")
+    (folder / "mabel-backup.safetensors").write_bytes(b"x")
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["from_step"] == 900
+
+
+def test_a_stray_file_does_not_block_a_save_and_stop(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    (lab.training / "mabel" / STRAYS[0]).write_bytes(b"x")
+    assert lab.run(lab.plan_action("stop"))["state"] == "complete"
+
+
+@pytest.mark.parametrize("before", [None, b"x"])
+@pytest.mark.parametrize("after", [None, b"other"])
+@pytest.mark.parametrize("job", ["mabel", "new"])
+def test_the_optimizer_belongs_to_the_plan(lab, grant, before, after, job):
+    """The trainer loads it apart from the weights, even when there are no weights."""
+    grant("train_start")
+    if job == "new":
+        lab.job("j2", name="new")
+    handle = lab.workbench.job_handle("j2" if job == "new" else "j1")
+    path = lab.training / job / "optimizer.pt"
+    path.parent.mkdir(exist_ok=True)
+
+    def put(content):
+        path.unlink(missing_ok=True)
+        if content is not None:
+            path.write_bytes(content)
+
+    put(before)
+    plan = lab.plan_action("start", handle)
+    put(after)
+    if before == after:
+        assert lab.run(plan)["state"] == "complete"
+        return
     with pytest.raises(Problem, match="changed"):
         lab.workbench.run_experiment(plan)
     assert lab.fake.acts == []
@@ -383,6 +483,50 @@ def test_stop_saves_first(lab, grant):
     assert done["state"] == "complete" and done["result"]["saved_step"] == 612
     assert lab.fake.acts == ["/api/jobs/j1/save_now", "/api/jobs/j1/stop"]
     assert lab.fake.cut_off == []  # the optimizer is written after the weights
+
+
+def after_the_save(lab, change):
+    """Do this once the save is confirmed, right before the stop would go."""
+    save = lab.workbench._do_save
+
+    def saved(*args):
+        save(*args)
+        change()
+
+    lab.workbench._do_save = saved
+
+
+@pytest.mark.parametrize(
+    "change, said",
+    [
+        (lambda lab: lab.edit_config("j1", "train.steps", 9000), "changed"),
+        (lambda lab: lab.set("j1", gpu_ids="1"), "changed"),
+        (lambda lab: lab.set("j1", pid=lab.process().pid), "changed"),
+        (lambda lab: lab.set("j1", status="completed"), "not running"),
+        (lambda lab: lab.set("j1", info="Saving model"), "writing a checkpoint"),
+    ],
+)
+def test_a_job_that_changed_by_the_end_of_its_save_is_not_stopped(
+    lab, grant, change, said
+):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop")
+    after_the_save(lab, lambda: change(lab))
+    done = lab.run(plan)
+    assert done["state"] == "partial" and said in done["detail"]
+    assert "not stopped" in done["detail"] and done["result"]["saved_step"] == 612
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+
+
+def test_an_edit_during_the_wait_for_the_save_prevents_the_stop(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop")
+    lab.fake.on_act = lambda path: lab.edit_config("j1", "train.steps", 9000)
+    done = lab.run(plan)
+    assert done["state"] == "partial" and done["result"]["saved_step"] == 612
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
 
 
 def test_no_save_means_no_stop(lab, grant):
@@ -718,5 +862,7 @@ def test_a_failed_look_after_the_first_request_says_what_is_left(lab, grant):
 
     lab.client.jobs = jobs
     done = lab.run(plan)
-    assert done["state"] == "partial" and "queue was not started" in done["detail"]
+    assert (
+        done["state"] == "partial" and "did not send the queue start" in done["detail"]
+    )
     assert lab.fake.acts == START[:1]
