@@ -1,0 +1,533 @@
+"""plan_job_action, and what each action does to a synthetic AI Toolkit."""
+
+import json
+import os
+
+import pytest
+
+from atk_mcp.client import Problem
+
+START = ["/api/jobs/j1/start", "/api/queue/0/start"]
+
+
+def weights(step: int | None) -> bytes:
+    """The start of a safetensors file as the trainer writes it, with the step in its metadata."""
+    meta = {} if step is None else {"training_info": json.dumps({"step": step})}
+    header = json.dumps({"__metadata__": meta}).encode()
+    return len(header).to_bytes(8, "little") + header
+
+
+# -- start
+
+
+def test_start_queues_the_job_and_runs_its_queue(lab, grant):
+    grant("train_start")
+    done = lab.run(lab.plan_action("start"))
+    assert done["state"] == "complete" and done["result"]["job_state"] == "queued"
+    assert lab.fake.acts == START
+
+
+def test_someone_elses_waiting_job_blocks_a_start(lab, grant):
+    grant("train_start")
+    lab.job("j2", name="theirs", status="queued", gpu_ids="0")
+    done = lab.run(lab.plan_action("start"))
+    assert done["state"] == "busy" and "theirs" in done["detail"]
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("state", ["queued", "running", "stopping"])
+@pytest.mark.parametrize("gpu_ids", ["1", "0,1", "1,2"])
+def test_a_shared_gpu_is_enough_to_block(lab, grant, state, gpu_ids):
+    grant("train_start")
+    lab.set("j1", gpu_ids="1")
+    lab.job("j2", name="theirs", status=state, gpu_ids=gpu_ids)
+    done = lab.run(lab.plan_action("start"))
+    assert done["state"] == "busy" and "theirs" in done["detail"]
+    assert lab.fake.acts == []
+
+
+def test_a_job_on_another_gpu_does_not_block(lab, grant):
+    grant("train_start")
+    lab.job("j2", name="theirs", status="running", gpu_ids="10", pid=os.getpid())
+    assert lab.run(lab.plan_action("start"))["state"] == "complete"
+
+
+def test_a_stopped_job_whose_process_lives_blocks_a_start(lab, grant):
+    grant("train_start")
+    lab.set("j1", status="stopped", pid=os.getpid())
+    done = lab.run(lab.plan_action("start"))
+    assert done["state"] == "busy" and "another program" in done["detail"]
+    assert lab.fake.acts == []
+
+
+def test_another_ended_job_whose_process_lives_blocks_a_start(lab, grant):
+    grant("train_start")
+    lab.job("j2", name="theirs", status="stopped", pid=os.getpid())
+    done = lab.run(lab.plan_action("start"))
+    assert done["state"] == "busy" and "theirs" in done["detail"]
+
+
+def test_the_plan_already_names_what_blocks(lab):
+    lab.job("j2", name="theirs", status="queued")
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert "theirs" in got["blocked_by"][0]
+
+
+def test_a_start_that_was_not_queued_does_not_run_the_queue(lab, grant):
+    """Someone deleted or stopped the job between the two requests."""
+    grant("train_start")
+    plan = lab.plan_action("start")
+    read = lab.client.jobs
+
+    def jobs(*args, **kwargs):
+        if lab.fake.acts:
+            lab.set("j1", status="stopped")
+        return read(*args, **kwargs)
+
+    lab.client.jobs = jobs
+    done = lab.run(plan)
+    assert done["state"] == "partial" and "stopped" in done["detail"]
+    assert lab.fake.acts == START[:1]
+
+
+def test_a_job_that_joins_the_queue_in_between_keeps_it_from_running(lab, grant):
+    grant("train_start")
+    plan = lab.plan_action("start")
+    lab.fake.on_act = lambda path: lab.job("j2", name="theirs", status="queued")
+    done = lab.run(plan)
+    assert done["state"] == "partial" and "theirs" in done["detail"]
+    assert lab.fake.acts == START[:1]
+
+
+def test_a_start_says_that_it_continues(lab):  # the newest step file is 750
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["mode"] == "resume" and got["from_step"] == 750
+
+
+def test_a_job_without_files_starts_from_the_beginning(lab):
+    lab.job("j2", name="new")
+    job = lab.workbench.job_handle("j2")
+    got = lab.workbench.plan_job_action(job, "start")
+    assert got["mode"] == "first" and got["from_step"] == 0
+
+
+def test_the_final_file_says_where_a_finished_job_continues(lab):
+    """The trainer takes the newest file, and that is the final one after a complete run."""
+    path = lab.training / "mabel" / "mabel.safetensors"
+    path.write_bytes(weights(1000))
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["from_step"] == 1000
+    assert any("1000 steps" in w for w in got["warnings"])
+    lab.edit_config("j1", "train.steps", 2000)
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["from_step"] == 1000 and got["warnings"] == []
+
+
+@pytest.mark.parametrize("junk", [b"", b"\xff" * 20, weights(None), weights(5)[:-3]])
+def test_an_unreadable_final_file_is_said(lab, junk):
+    (lab.training / "mabel" / "mabel.safetensors").write_bytes(junk)
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["from_step"] == 750 and any("final" in w for w in got["warnings"])
+
+
+def test_a_start_step_in_the_config_wins(lab):
+    lab.edit_config("j1", "train.start_step", 100)
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["mode"] == "resume" and got["from_step"] == 100
+
+
+def test_an_uncertain_folder_gives_no_mode(lab):
+    lab.misplace("j1", {"training_folder": "output"}, None)
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert got["mode"] is got["from_step"] is None and got["warnings"]
+
+
+def test_a_gpu_in_use_is_a_warning_only(lab, grant):
+    grant("train_start")
+    lab.fake.gpus[0]["memory"]["used"] = 4096
+    got = lab.workbench.plan_job_action(lab.done_job, "start")
+    assert any("4096 MiB" in w for w in got["warnings"])
+    done = lab.run(got["plan_id"])
+    assert done["state"] == "complete"
+    assert any("4096 MiB" in w for w in done["warnings"])
+
+
+def test_only_the_jobs_own_gpus_count(lab):
+    lab.fake.gpus[0]["memory"]["used"] = 9000
+    lab.set("j1", gpu_ids="1")
+    (lab.training / "mabel" / "mabel.safetensors").unlink()
+    assert lab.workbench.plan_job_action(lab.done_job, "start")["warnings"] == []
+
+
+def test_a_new_checkpoint_after_the_plan_is_refused(lab, grant):
+    grant("train_start")
+    plan = lab.plan_action("start")
+    (lab.training / "mabel" / "mabel_000000900.safetensors").write_bytes(b"x")
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+# -- what every action refuses
+
+
+def test_an_edit_after_the_plan_is_refused(lab, grant):
+    grant("train_start")
+    plan = lab.plan_action("start")
+    lab.edit_config("j1", "train.steps", 9000)
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("change", [{"name": "other"}, {"gpu_ids": "1"}])
+@pytest.mark.parametrize("action", ["save_now", "sample_now", "stop"])
+def test_a_changed_running_job_is_refused(lab, grant, action, change):
+    grant("train_save", "train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action(action)
+    lab.set("j1", **change)
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+def test_a_restarted_job_is_not_the_one_that_was_planned(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop")
+    lab.set("j1", pid=lab.process().pid)
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+def test_a_job_that_is_gone_is_refused(lab, grant):
+    grant("train_start")
+    plan = lab.plan_action("start")
+    del lab.fake.jobs["j1"]
+    with pytest.raises(Problem, match="no longer"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("action", ["save_now", "sample_now", "stop"])
+@pytest.mark.parametrize("state", ["stopped", "completed", "queued", "error"])
+def test_only_a_running_job_can_be_saved_sampled_or_stopped(lab, action, state):
+    """A stop would send a signal to an old process number, and a flag would wait for the next
+    start."""
+    lab.set("j1", status=state, pid=os.getpid())
+    with pytest.raises(Problem, match="not running"):
+        lab.workbench.plan_job_action(lab.done_job, action)
+
+
+@pytest.mark.parametrize("action", ["save_now", "sample_now", "stop"])
+def test_a_job_whose_process_is_gone_gets_no_request(lab, grant, action):
+    grant("train_save", "train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action(action)
+    process = lab.fake.trainers["j1"].process
+    process.kill()
+    process.wait()
+    with pytest.raises(Problem, match="process"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+def test_a_job_that_ended_after_the_plan_gets_no_stop(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop")
+    lab.set("j1", status="completed")
+    with pytest.raises(Problem, match="not running"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("action", ["start", "stop"])
+def test_only_trainings_are_acted_on(lab, action):
+    lab.set("j1", job_type="caption")
+    with pytest.raises(Problem, match="not a training"):
+        lab.workbench.plan_job_action(lab.done_job, action)
+
+
+# -- save now and sample now
+
+
+def test_save_now_waits_for_the_whole_save(lab, grant):
+    grant("train_save")
+    lab.running("j1", step=612, last_save=500)
+    done = lab.run(lab.plan_action("save_now"))
+    assert done["state"] == "complete" and done["result"]["saved_step"] == 612
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+    folder = lab.training / "mabel"
+    assert (folder / "optimizer.pt").read_bytes() == b"all of it"
+    assert lab.fake.jobs["j1"]["info"] == "Training"
+
+
+def test_a_save_that_does_not_come_is_partial_after_ten_minutes(lab, grant):
+    grant("train_save")
+    lab.running("j1", step=612, last_save=500, saves=False)
+    assert lab.run(lab.plan_action("save_now"))["state"] == "partial"
+    assert 600 <= lab.now < 610
+
+
+def test_a_scheduled_save_is_not_the_one_that_was_asked_for(lab, grant):
+    """The request would still wait in the row, and act at the next start of the job."""
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500, saves=False)
+    plan = lab.plan_action("stop")
+    path = lab.training / "mabel" / "mabel_000000600.safetensors"
+    lab.fake.on_act = lambda _: path.write_bytes(b"scheduled")
+    assert lab.run(plan)["state"] == "partial"
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+
+
+def test_a_save_that_deletes_an_old_checkpoint_says_so(lab):
+    lab.running("j1", step=612, last_save=500)
+    got = lab.workbench.plan_job_action(lab.done_job, "save_now")
+    assert got["warnings"] == []
+    (lab.training / "mabel" / "mabel_000000250.safetensors").write_bytes(b"x")
+    for action in ("save_now", "stop"):
+        got = lab.workbench.plan_job_action(lab.done_job, action)
+        assert any("deletes" in w for w in got["warnings"])
+    got = lab.workbench.plan_job_action(lab.done_job, "stop", save_first=False)
+    assert got["warnings"] == []
+
+
+def test_sample_now_is_complete_when_the_trainer_took_it(lab, grant):
+    grant("train_save")
+    lab.running("j1", step=612, last_save=500)
+    assert lab.run(lab.plan_action("sample_now"))["state"] == "complete"
+    assert lab.fake.acts == ["/api/jobs/j1/sample_now"]
+
+
+def test_samples_that_do_not_come_are_partial(lab, grant):
+    grant("train_save")
+    lab.running("j1", step=612, last_save=500, samples=False)
+    assert lab.run(lab.plan_action("sample_now"))["state"] == "partial"
+
+
+# -- stop
+
+
+def test_stop_saves_first(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    done = lab.run(lab.plan_action("stop"))
+    assert done["state"] == "complete" and done["result"]["saved_step"] == 612
+    assert lab.fake.acts == ["/api/jobs/j1/save_now", "/api/jobs/j1/stop"]
+    assert lab.fake.cut_off == []  # the optimizer is written after the weights
+
+
+def test_no_save_means_no_stop(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500, saves=False)
+    done = lab.run(lab.plan_action("stop"))
+    assert done["state"] == "partial" and "not stopped" in done["detail"]
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"]
+
+
+def test_a_job_that_ends_while_it_should_save_is_not_stopped(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500, saves=False)
+    plan = lab.plan_action("stop")
+    lab.fake.on_act = lambda path: lab.set("j1", status="completed")
+    done = lab.run(plan)
+    assert done["state"] == "partial" and "ended" in done["detail"]
+    assert lab.fake.acts == ["/api/jobs/j1/save_now"] and lab.now < 10
+
+
+def test_a_failed_read_does_not_end_the_wait(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan, read, failures = lab.plan_action("stop"), lab.client.job, []
+
+    def job(job_id):
+        if lab.fake.acts and len(failures) < 2:
+            failures.append(1)
+            raise Problem("The connection was lost.")
+        return read(job_id)
+
+    lab.client.job = job
+    assert lab.run(plan)["state"] == "complete" and len(failures) == 2
+
+
+def test_a_stop_without_saving_names_the_loss(lab):
+    lab.running("j1", step=612, last_save=500)
+    got = lab.workbench.plan_job_action(lab.done_job, "stop", save_first=False)
+    assert got["steps_lost"] == 112
+
+
+def test_without_any_checkpoint_everything_is_lost(lab):
+    lab.running("j1", step=112, last_save=None)
+    got = lab.workbench.plan_job_action(lab.done_job, "stop", save_first=False)
+    assert got["steps_lost"] == 112
+
+
+def test_a_stop_without_saving_only_stops(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    assert lab.run(lab.plan_action("stop", save_first=False))["state"] == "complete"
+    assert lab.fake.acts == ["/api/jobs/j1/stop"]
+
+
+def test_a_save_in_progress_is_not_cut_off(lab, grant):
+    """A signal in the middle would leave half a checkpoint, and the job resumes from it."""
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop", save_first=False)
+    lab.set("j1", info="Saving model")
+    done = lab.run(plan)
+    assert done["state"] == "busy" and lab.fake.acts == []
+    lab.set("j1", info="Training")
+    assert lab.run(plan)["state"] == "complete"
+
+
+def test_an_uncertain_folder_cannot_confirm_a_save(lab):
+    lab.running("j1", step=612, last_save=500)
+    lab.misplace("j1", {"training_folder": "output"}, None)
+    for action in ("stop", "save_now"):
+        with pytest.raises(Problem, match="folder"):
+            lab.workbench.plan_job_action(lab.done_job, action)
+    got = lab.workbench.plan_job_action(lab.done_job, "stop", save_first=False)
+    assert got["steps_lost"] is None and got["warnings"]
+
+
+def test_a_stop_is_complete_only_when_the_process_is_gone(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500, lingers=True)
+    done = lab.run(lab.plan_action("stop"))
+    assert done["state"] == "partial" and "process" in done["detail"]
+
+
+def test_a_lingering_process_is_waited_for_ninety_seconds(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500, lingers=True)
+    lab.run(lab.plan_action("stop", save_first=False))
+    assert 90 <= lab.now < 95
+
+
+def test_a_lost_stop_after_a_save_is_unknown(lab, grant):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan = lab.plan_action("stop")
+    lab.fake.on_act = lambda path: (
+        lab.fake.fail_next("timeout") if path.endswith("stop") else None
+    )
+    done = lab.run(plan)
+    assert done["state"] == lab.run(plan)["state"] == "unknown"
+    assert [r["outcome"] for r in done["requests"]] == ["confirmed", "unknown"]
+    assert lab.fake.acts == ["/api/jobs/j1/save_now", "/api/jobs/j1/stop"]
+
+
+# -- create
+
+
+def test_a_new_job_is_created_once_and_not_started(lab, grant):
+    grant("train_create", "train_start")
+    plan = lab.plan_new(name="fresh", from_job=lab.done_job)["plan_id"]
+    first = lab.run(plan)
+    assert first["state"] == lab.run(plan)["state"] == "complete"
+    assert lab.fake.acts == ["/api/jobs"]
+    [row] = [j for j in lab.fake.jobs.values() if j["name"] == "fresh"]
+    assert row["status"] == "stopped"
+    assert json.loads(row["job_config"]) == lab.stored(plan)["config"]
+    assert first["result"]["job"] == lab.workbench.job_handle(row["id"])
+
+
+def test_a_name_taken_after_the_plan_is_refused(lab, grant):
+    grant("train_create")
+    plan = lab.plan_new(from_job=lab.done_job)["plan_id"]
+    lab.job("j2", name="fresh")
+    with pytest.raises(Problem, match="name"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+def test_a_name_taken_at_the_last_moment_is_a_refusal(lab, grant):
+    grant("train_create")
+    plan = lab.plan_new(from_job=lab.done_job)["plan_id"]
+    lab.fake.on_act = lambda path: lab.job("j2", name="fresh")
+    done = lab.run(plan)
+    assert done["state"] == "failed" and "name" in done["detail"]
+    assert done["requests"] == [{"request": "create", "outcome": "refused"}]
+
+
+def test_a_leftover_folder_is_refused_again(lab, grant):
+    grant("train_create")
+    plan = lab.plan_new(from_job=lab.done_job)["plan_id"]
+    (lab.training / "fresh").mkdir()
+    with pytest.raises(Problem, match="already exists"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+def test_a_changed_dataset_is_refused(lab, grant):
+    grant("train_create")
+    plan = lab.plan_new(from_job=lab.done_job)["plan_id"]
+    lab.dataset("mabel", {"four": "zetxil on a chair"})
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+def test_a_config_for_another_training_folder_is_refused(lab, grant):
+    """The settings changed while the plan was made: the binding has the new folder already."""
+    grant("train_create")
+    plan = lab.plan_new(from_job=lab.done_job)["plan_id"]
+    other = lab.root / "elsewhere"
+    other.mkdir()
+    lab.fake.settings["TRAINING_FOLDER"] = str(other)
+    entry = lab.workbench.store.get("plan", plan)
+    body = entry["body"]
+    body["binding"] = lab.workbench.create_binding(
+        "fresh", body["config"], body["binding"]["dataset"]
+    )
+    lab.workbench.store.put(plan, entry)
+    with pytest.raises(Problem, match="changed"):
+        lab.workbench.run_experiment(plan)
+    assert lab.fake.acts == []
+
+
+# -- the moment between the check and the request
+
+
+@pytest.mark.parametrize("change", [{"status": "completed"}, {"pid": 1}])
+def test_the_worker_looks_again_before_it_acts(lab, grant, change):
+    grant("train_stop")
+    lab.running("j1", step=612, last_save=500)
+    plan, check = lab.plan_action("stop", save_first=False), lab.workbench.check_plan
+
+    def checked(body):
+        found = check(body)
+        lab.set("j1", **change)
+        return found
+
+    lab.workbench.check_plan = checked
+    assert lab.run(plan)["state"] == "failed"
+    assert lab.fake.acts == []
+
+
+@pytest.mark.parametrize("action", ["save_now", "sample_now", "stop"])
+def test_a_job_without_a_process_number_is_still_starting(lab, action):
+    """AI Toolkit could not signal it, and a flag alone would not be confirmed."""
+    lab.running("j1", step=0, last_save=None)
+    lab.set("j1", pid=None)
+    with pytest.raises(Problem, match="starting"):
+        lab.workbench.plan_job_action(lab.done_job, action)
+
+
+def test_a_failed_look_after_the_first_request_says_what_is_left(lab, grant):
+    grant("train_start")
+    plan, read = lab.plan_action("start"), lab.client.jobs
+
+    def jobs(*args, **kwargs):
+        if lab.fake.acts:
+            raise Problem("The connection was lost.")
+        return read(*args, **kwargs)
+
+    lab.client.jobs = jobs
+    done = lab.run(plan)
+    assert done["state"] == "partial" and "queue was not started" in done["detail"]
+    assert lab.fake.acts == START[:1]

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -15,6 +16,8 @@ from filelock import FileLock, Timeout
 from .config import Problem
 
 DEFAULT_FOLDER = "~/.local/state/atk-mcp"
+WORKER = "worker"  # the lock of work that needs the GPU or makes a job
+LOCK = re.compile(r"worker|job-[a-f0-9]{24}")
 UNAVAILABLE = "The local records cannot be used. Check ATK_STATE and its permissions."
 # CASE keeps json_extract from ever seeing invalid JSON.
 ACTIVE = """id >= 'exp-' AND id < 'exp.'
@@ -137,25 +140,43 @@ class Store:
 
     # Work
 
-    def lock(self) -> FileLock:
-        """The lock a worker holds from before its record exists until the record is final."""
-        return FileLock(self.root / "worker.lock", timeout=0, thread_local=False)
+    def lock(self, name: str = WORKER) -> FileLock:
+        """The lock a worker holds from before its record exists until the record is final.
+
+        The record names it in "lock". Creating and starting share one; a job that is saved,
+        sampled or stopped has its own, named by the job's handle.
+        """
+        if not LOCK.fullmatch(name):
+            raise Problem("This is not the name of a lock.")
+        return FileLock(self.root / f"{name}.lock", timeout=0, thread_local=False)
 
     def recover(self) -> None:
         """Mark experiments that a dead worker left active as unknown.
 
-        A live worker, in this process or another, holds the lock, and then its record stays.
-        With nothing to recover the lock is not touched: taking it could turn work away.
+        A live worker, in this process or another, holds the lock that its record names, and then
+        the record stays. With nothing to recover no lock is touched: taking it could turn work
+        away.
         """
         with self._open() as db:
-            if not db.execute(f"SELECT 1 FROM records WHERE {ACTIVE}").fetchone():
-                return
+            rows = db.execute(
+                f"SELECT id, json_extract(body, '$.lock') FROM records WHERE {ACTIVE}"
+            ).fetchall()
+        owned: dict[str, list[str]] = {}
+        for key, name in rows:
+            known = isinstance(name, str) and LOCK.fullmatch(name)
+            owned.setdefault(name if known else WORKER, []).append(key)
+        for name, keys in owned.items():
+            self._recover(name, keys)
+
+    def _recover(self, name: str, keys: list[str]) -> None:
         try:
-            with self.lock(), self._open() as db:
-                db.execute(
+            with self.lock(name), self._open() as db:
+                # Still active, now that nobody can hold the lock: its worker is gone.
+                db.executemany(
                     "UPDATE records SET body = json_set(body, '$.state', 'unknown',"
                     " '$.detail', 'The worker was interrupted. Check AI Toolkit before"
-                    f" planning again.') WHERE {ACTIVE}"
+                    f" planning again.') WHERE id = ? AND {ACTIVE}",
+                    [(key,) for key in keys],
                 )
         except Timeout:
             pass

@@ -4,7 +4,13 @@ import os
 
 NAMES = frozenset({"train_create", "train_start", "train_save", "train_stop"})
 # The grant that each operation of a plan needs.
-GRANTS = {"create": "train_create"}
+GRANTS = {
+    "create": "train_create",
+    "start": "train_start",
+    "save_now": "train_save",
+    "sample_now": "train_save",
+    "stop": "train_stop",  # also when it saves first
+}
 
 
 def enabled() -> set[str]:

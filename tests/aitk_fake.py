@@ -7,8 +7,11 @@ A route that this package must never call, or that the fake does not know, fails
 import json
 import os
 import re
+import subprocess
 import time
 import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -53,11 +56,27 @@ def exists(pid) -> bool:
     return True
 
 
+def end(process: subprocess.Popen):
+    process.kill()
+    process.wait()
+
+
 def touch(folder: Path, *names: str):
     """Make small files with these names."""
     folder.mkdir(parents=True, exist_ok=True)
     for name in names:
         (folder / name).write_bytes(b"x")
+
+
+@dataclass
+class Trainer:
+    """The process of a running job, and how it reacts to the flags in its row."""
+
+    process: subprocess.Popen
+    saves: bool = True
+    samples: bool = True
+    lingers: bool = False  # a stop does not end it
+    writing: Iterator | None = None  # a save that is being written
 
 
 class Fake:
@@ -81,6 +100,9 @@ class Fake:
         # by job id, then by metric: [(step, value or None), ...]
         self.losses: dict[str, dict[str, list[tuple[int, float | None]]]] = {}
         self.pid = os.getpid()  # what a job started by tick() gets: a live process
+        self.trainers: dict[str, Trainer] = {}  # by job id
+        self.cut_off: list[str] = []  # jobs that were stopped while they wrote a save
+        self.on_act = None  # called with the path before a request that acts is done
         self._failure = None
         self._active = {}  # job type: (time, rows), as the UI caches only_active
         self._clock = 0
@@ -145,6 +167,41 @@ class Fake:
             else:
                 queue["is_running"] = False
 
+    def advance(self):
+        """What the running trainers do in a moment (DiffusionTrainer.end_step_hook, on_error)."""
+        for job_id, trainer in self.trainers.items():
+            job = self.jobs[job_id]
+            if trainer.process.poll() is not None:
+                continue
+            if job["stop"]:
+                if not trainer.lingers:
+                    end(trainer.process)
+            elif trainer.writing:
+                if next(trainer.writing, None) is None:
+                    trainer.writing = None
+            elif job["save_now"] and trainer.saves:
+                job["save_now"] = False
+                trainer.writing = self.write_save(job)
+                next(trainer.writing)
+            elif job["sample_now"] and trainer.samples:
+                job["sample_now"] = False
+
+    def write_save(self, job) -> Iterator[str]:
+        """BaseSDTrainProcess.save in slow motion: the weights first, then the optimizer."""
+        folder = Path(self.settings["TRAINING_FOLDER"]) / job["name"]
+        weights = folder / f"{job['name']}_{job['step']:09}.safetensors"
+        job["info"] = "Saving model"
+        weights.write_bytes(b"half")
+        yield "weights begun"
+        weights.write_bytes(b"all of it")
+        yield "weights done"
+        yield "nothing to see"
+        yield "still nothing"
+        (folder / "optimizer.pt").write_bytes(b"half")
+        yield "optimizer begun"
+        (folder / "optimizer.pt").write_bytes(b"all of it")
+        job["info"] = "Training"
+
     # The server
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -161,6 +218,8 @@ class Fake:
         if not acts:
             return self.route(method, path, request)
         self.acts.append(path)
+        if self.on_act:
+            self.on_act(path)
         failure, self._failure = self._failure, None
         if failure == "500":
             return answer({"error": "Failed to save training data"}, 500)
@@ -273,6 +332,8 @@ class Fake:
             )
             self._queue(job["gpu_ids"], False)
         else:
+            if job_id in self.trainers and self.trainers[job_id].writing:
+                self.cut_off.append(job_id)
             job.update(stop=True, info="Stopping job...")
             if job["pid"] is not None and exists(job["pid"]):
                 job.update(status="stopped", info="Job stopped")

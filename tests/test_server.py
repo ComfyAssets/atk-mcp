@@ -74,12 +74,16 @@ async def test_the_program_serves_its_tools_over_stdio(session, tmp_path):
         "list_models",
         "list_datasets",
         "plan_new_training",
+        "plan_job_action",
+        "run_experiment",
+        "get_experiment",
         "list_experiments",
     ]
     for tool in tools:
         assert tool.description
         hints = tool.annotations
-        assert hints.read_only_hint is True and hints.destructive_hint is False
+        acts = tool.name == "run_experiment"
+        assert hints.read_only_hint is not acts and hints.destructive_hint is acts
         assert hints.open_world_hint is False
         assert tool.input_schema["additionalProperties"] is False
     result = await session.call_tool("get_status", {})
@@ -271,6 +275,25 @@ async def test_a_plan_can_be_made_through_the_protocol(lab):
         for bad in ({"steps": "5"}, {"steps": True}, {"extra": 1}, {"dataset": "x"}):
             assert (await client.call_tool("plan_new_training", args | bad)).is_error
     assert lab.fake.acts == []
+
+
+@in_a_loop
+async def test_a_plan_can_be_run_through_the_protocol(lab, grant):
+    grant("train_start")
+    async with McpClient(server.build(lab.workbench)) as client:
+        args = {"job": lab.done_job, "action": "start"}
+        got = await client.call_tool("plan_job_action", args)
+        assert not got.is_error
+        plan = {"plan_id": got.structured_content["plan_id"]}
+        assert not (await client.call_tool("run_experiment", plan)).is_error
+        lab.run(plan["plan_id"])
+        found = {"experiment_id": plan["plan_id"].replace("plan-", "exp-")}
+        done = await client.call_tool("get_experiment", found)
+        assert done.structured_content["state"] == "complete"
+        for bad in ({"action": "kill"}, {"action": "delete"}, {"save_first": "no"}):
+            assert (await client.call_tool("plan_job_action", args | bad)).is_error
+        for bad in ("exp-1", found["experiment_id"], "../x"):
+            assert (await client.call_tool("run_experiment", {"plan_id": bad})).is_error
 
 
 # -- list_experiments

@@ -1,10 +1,12 @@
 import json
+import subprocess
+import threading
 from functools import cached_property
 from pathlib import Path
 
 import presets
 import pytest
-from aitk_fake import Fake, touch
+from aitk_fake import Fake, Trainer, end, touch
 from PIL import Image
 
 from atk_mcp.client import Client
@@ -61,8 +63,10 @@ class Lab:
 
     def __init__(self, root, fake: Fake, client: Client):
         self.root, self.fake, self.client = root, fake, client
+        self.processes: list[subprocess.Popen] = []
         self.training, self.datasets = root / "output", root / "datasets"
-        self.workbench = Workbench(client, Store(client.url))
+        self.now = 0.0  # what the workbench's waits take for the time
+        self.workbench = self.new_workbench()
         fake.archs = presets.payload()["modules"]
         fake.queues["0"] = {"id": 1, "gpu_ids": "0", "is_running": False}
         self.job("j1", "mabel", status="completed", step=1000, total_steps=1000)
@@ -112,6 +116,55 @@ class Lab:
     def loss(self, metric: str, steps: list, values: list, job_id: str = "j1"):
         points = list(zip(steps, values, strict=True))
         self.fake.losses.setdefault(job_id, {})[metric] = points
+
+    # Actions
+
+    def new_workbench(self) -> Workbench:
+        """What a server has after a start. Its waits move the lab's clock instead of waiting."""
+        found = Workbench(self.client, Store(self.client.url))
+        found.clock, found.sleep = lambda: self.now, self.pass_time
+        return found
+
+    def pass_time(self, seconds: float):
+        self.now += seconds
+        self.fake.advance()
+
+    def edit_config(self, job_id: str, path: str, value):
+        part, name = path.split(".")
+        self.configure(job_id, **{part: {name: value}})
+
+    def process(self) -> subprocess.Popen:
+        """A live process that is not the test's own."""
+        found = subprocess.Popen(["sleep", "600"])
+        self.processes.append(found)
+        return found
+
+    def running(self, job_id: str, step: int, last_save: int | None, **trainer):
+        """Make this a running job with one step file, or none."""
+        name = self.fake.jobs[job_id]["name"]
+        folder = self.training / name
+        for path in folder.glob("*.safetensors"):
+            path.unlink()
+        if last_save is not None:
+            touch(folder, f"{name}_{last_save:09}.safetensors", "optimizer.pt")
+        process = self.process()
+        self.fake.trainers[job_id] = Trainer(process, **trainer)
+        self.set(job_id, status="running", step=step, pid=process.pid, info="Training")
+
+    def plan_action(self, action: str, job: str | None = None, **args) -> str:
+        got = self.workbench.plan_job_action(job or self.done_job, action, **args)
+        return got["plan_id"]
+
+    def run(self, plan_id: str) -> dict:
+        """Run a plan and wait for its worker. Gives the last state."""
+        got = self.workbench.run_experiment(plan_id)
+        if "experiment_id" not in got:
+            return got
+        for thread in threading.enumerate():
+            if thread.name == got["experiment_id"]:
+                thread.join(20)
+                assert not thread.is_alive()
+        return self.workbench.get_experiment(got["experiment_id"])
 
     # New trainings
 
@@ -208,4 +261,12 @@ def client(fake):
 def lab(tmp_path, fake, client, monkeypatch):
     monkeypatch.setenv("ATK_STATE", str(tmp_path / "state"))
     monkeypatch.delenv("ATK_ENABLE", raising=False)
-    return Lab(tmp_path, fake, client)
+    found = Lab(tmp_path, fake, client)
+    yield found
+    for process in found.processes:
+        end(process)
+
+
+@pytest.fixture
+def grant(monkeypatch):
+    return lambda *names: monkeypatch.setenv("ATK_ENABLE", ",".join(names))
