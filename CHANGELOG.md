@@ -1,6 +1,6 @@
 # Changelog
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow semantic versioning; before 1.0 a minor version may change tool inputs. Version 0.1.0 is pinned to a commit in the README; it has no tag and no package on a public index.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow semantic versioning; before 1.0 a minor version may change tool inputs. The README pins each version to a commit. Releases are tagged from 0.4.1 on; there is no package on a public index.
 
 ## [0.4.1] - 2026-12-26
 
