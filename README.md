@@ -161,6 +161,6 @@ uv run --locked ruff format --check .
 uv run --locked python scripts/check_package.py   # builds and installs the package; needs the network
 ```
 
-The tests are synthetic. They need no AI Toolkit and no GPU. For your own settings, copy [.env.example](.env.example) to `.env` and run `chmod 600 .env`. The file is read only when the command starts in the checkout. [PLAN.md](PLAN.md#resume-here) holds the state of the work.
+The tests are synthetic. They need no AI Toolkit and no GPU. For your own settings, copy [.env.example](.env.example) to `.env` and run `chmod 600 .env`. The file is read only when the command starts in the checkout.
 
 ATK MCP is under the [MIT License](LICENSE). Some files come from other projects under their own terms: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The face models that `score_samples` can use are not part of ATK MCP and have their own, non-commercial terms.

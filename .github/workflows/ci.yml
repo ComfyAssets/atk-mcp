@@ -1,4 +1,4 @@
-# Checks only: no secrets, no publishing. The commands also run locally; see PLAN.md.
+# Checks only: no secrets, no publishing. The commands also run locally; see the README.
 name: CI
 
 on:
