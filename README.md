@@ -19,13 +19,13 @@ Both commands install version 0.4.1. The long code pins the exact version, so th
 With an SSH key on GitHub:
 
 ```sh
-uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@284430099318dee2829c0852a5a137a127ab079d"
+uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@52a77d4808100294c55aa35aca027e65974b1964"
 ```
 
 With the GitHub CLI (run `gh auth login` and `gh auth setup-git` once):
 
 ```sh
-uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@284430099318dee2829c0852a5a137a127ab079d"
+uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@52a77d4808100294c55aa35aca027e65974b1964"
 ```
 
 If the command is not found afterwards, run `uv tool update-shell` and open a new terminal.

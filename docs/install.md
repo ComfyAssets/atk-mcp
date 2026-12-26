@@ -14,13 +14,13 @@ Git does the login. Never put a token in the address, because it would stay in y
 
 ```sh
 # with an SSH key on GitHub
-uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@284430099318dee2829c0852a5a137a127ab079d"
+uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@52a77d4808100294c55aa35aca027e65974b1964"
 
 # with the GitHub CLI, after: gh auth login, then gh auth setup-git
-uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@284430099318dee2829c0852a5a137a127ab079d"
+uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@52a77d4808100294c55aa35aca027e65974b1964"
 
 # with pipx instead of uv
-pipx install "git+ssh://git@github.com/ComfyAssets/atk-mcp@284430099318dee2829c0852a5a137a127ab079d"
+pipx install "git+ssh://git@github.com/ComfyAssets/atk-mcp@52a77d4808100294c55aa35aca027e65974b1964"
 
 # from a wheel file that somebody built for you with: uv build
 uv tool install "/path/to/atk_mcp-0.4.1-py3-none-any.whl"
@@ -121,8 +121,8 @@ The settings name code that ATK MCP runs with your rights, so name only folders 
 To update or go back, install the other commit over the current one. Restart your client afterwards.
 
 ```sh
-uv tool install --force "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@284430099318dee2829c0852a5a137a127ab079d"
-pipx install --force "git+ssh://git@github.com/ComfyAssets/atk-mcp@284430099318dee2829c0852a5a137a127ab079d"
+uv tool install --force "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@52a77d4808100294c55aa35aca027e65974b1964"
+pipx install --force "git+ssh://git@github.com/ComfyAssets/atk-mcp@52a77d4808100294c55aa35aca027e65974b1964"
 ```
 
 To remove it, first remove `atk` from your client, then run:
