@@ -8,22 +8,22 @@ ATK MCP is made for Linux and macOS. Windows is untested, and `doctor` says so t
 
 ## Install
 
-The commands below pin one exact commit, so that they always install the same code. They install version 0.1.0.
+The commands below pin one exact commit, so that they always install the same code. They install version 0.2.0.
 
 Git does the login. Never put a token in the address, because it would stay in your shell history.
 
 ```sh
 # with an SSH key on GitHub
-uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
+uv tool install "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@baa83d69f7f42b21832336a532132be500c8d6c6"
 
 # with the GitHub CLI, after: gh auth login, then gh auth setup-git
-uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
+uv tool install "atk-mcp @ git+https://github.com/ComfyAssets/atk-mcp@baa83d69f7f42b21832336a532132be500c8d6c6"
 
 # with pipx instead of uv
-pipx install "git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
+pipx install "git+ssh://git@github.com/ComfyAssets/atk-mcp@baa83d69f7f42b21832336a532132be500c8d6c6"
 
 # from a wheel file that somebody built for you with: uv build
-uv tool install "/path/to/atk_mcp-0.1.0-py3-none-any.whl"
+uv tool install "/path/to/atk_mcp-0.2.0-py3-none-any.whl"
 ```
 
 If the command is not found afterwards, run `uv tool update-shell` or `pipx ensurepath` and open a new terminal.
@@ -121,8 +121,8 @@ The settings name code that ATK MCP runs with your rights, so name only folders 
 To update or go back, install the other commit over the current one. Restart your client afterwards.
 
 ```sh
-uv tool install --force "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
-pipx install --force "git+ssh://git@github.com/ComfyAssets/atk-mcp@335eb2c72e9fecefee2e7152f3748eb71f204a97"
+uv tool install --force "atk-mcp @ git+ssh://git@github.com/ComfyAssets/atk-mcp@baa83d69f7f42b21832336a532132be500c8d6c6"
+pipx install --force "git+ssh://git@github.com/ComfyAssets/atk-mcp@baa83d69f7f42b21832336a532132be500c8d6c6"
 ```
 
 To remove it, first remove `atk` from your client, then run:
